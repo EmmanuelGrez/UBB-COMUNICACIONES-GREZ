@@ -476,7 +476,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['
 
 /* Buscador del alta: trae módem y MAC del inventario de la plataforma. Solo lee. */
 if (isset($_GET['buscar_modem'])) {
-    avResponderBusquedaModem((string) $_GET['buscar_modem']);
+    // En PPPoE también se manda la contraseña WiFi de la plataforma: es la contraseña PPPoE (decisión del ingeniero).
+    $resModem = avBuscarModem((string) $_GET['buscar_modem']);
+    if (!empty($resModem['ok'])) {
+        try {
+            $resModem['contrasena'] = (string) (avContrasenaWifi((string) $resModem['nombre'], (string) $resModem['mac']) ?? '');
+        } catch (Throwable $e) {
+            $resModem['contrasena'] = '';
+            error_log('UBB RADIUS PPPoE: sin contraseña WiFi en la búsqueda: ' . $e->getMessage());
+        }
+    }
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode($resModem, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'alta_pppoe') {
@@ -912,7 +925,19 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
     /* Buscar en el inventario de la plataforma: llena modelo, MAC y usuario. */
     var campoModem = document.getElementById('pp-modem'), botonModem = document.getElementById('pp-buscar-modem'),
         msgModem = document.getElementById('pp-modem-msg');
-    function limpiarInv() { nombreInv.value = ''; mac.value = ''; revisar(); }
+    var pass = document.getElementById('pp-pass'), passMsg = document.getElementById('pp-pass-msg');
+    var passTextoBase = passMsg ? passMsg.textContent : '';
+    function ponerPass(valor) {
+        if (!pass) return;
+        if (valor) {
+            pass.value = valor; pass.readOnly = true; pass.classList.add('mono');
+            if (passMsg) { passMsg.className = 'campo-msg bien'; passMsg.textContent = 'Contraseña de la plataforma (la misma del WiFi). Es la que va en el módem.'; }
+        } else {
+            pass.value = ''; pass.readOnly = false;
+            if (passMsg) { passMsg.className = 'campo-msg'; passMsg.textContent = passTextoBase; }
+        }
+    }
+    function limpiarInv() { nombreInv.value = ''; mac.value = ''; ponerPass(''); revisar(); }
     function buscarModem() {
         var q = campoModem.value.trim();
         limpiarInv();
@@ -928,6 +953,11 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
                 if (!d.nombre) { msgModem.className = 'campo-msg mal'; msgModem.textContent = 'Ese equipo no tiene nombre en el inventario; pídele a Jamileth que lo registre.'; return; }
                 nombreInv.value = d.nombre;
                 mac.value = d.mac_etiqueta || d.mac;
+                ponerPass(d.contrasena || '');
+                if (!d.contrasena && passMsg) {
+                    passMsg.className = 'campo-msg mal';
+                    passMsg.textContent = 'La plataforma no tiene contraseña para este módem: déjala vacía y se genera una, o escríbela.';
+                }
                 if (d.modelo) modelo.value = d.modelo;
                 revisar();
                 msgModem.className = 'campo-msg bien';
