@@ -360,9 +360,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
     <?= portalMenu($moduloActual) ?>
     <div class="main-area">
         <main class="contenedor">
-            <p class="page-eyebrow">Administración WISP · UBB Comunicaciones</p>
             <h1 class="titulo-pagina"><?= htmlspecialchars($titulo, ENT_QUOTES) ?></h1>
-            <p class="sub"><?= htmlspecialchars($subtitulo, ENT_QUOTES) ?></p>
     <?php
 }
 

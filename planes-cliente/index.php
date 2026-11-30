@@ -2239,7 +2239,6 @@ body:not([data-modulo="inicio"]) .pppoe-mini-resumen{display:none!important}
 
     <div class="main-area">
         <main class="contenedor">
-            <p class="page-eyebrow">Administración WISP · UBB Comunicaciones</p>
 <?php
     $paginas = [
         'inicio' => ['Estado de la red', 'Resumen de clientes, conexiones y movimientos de hoy.'],
@@ -2256,7 +2255,6 @@ body:not([data-modulo="inicio"]) .pppoe-mini-resumen{display:none!important}
     ]));
     ?>
     <h1 class="titulo-pagina"><?= escapar($tituloPagina) ?></h1>
-    <p class="sub"><?= escapar($subPagina) ?></p>
     <?php if ($fallas !== []): ?>
         <div class="aviso error" role="status">
             <strong>Sin conexión con <?= escapar(count($fallas) > 1 ? implode(', ', array_slice($fallas, 0, -1)) . ' y ' . end($fallas) : $fallas[0]) ?>.</strong>
@@ -2742,7 +2740,6 @@ body:not([data-modulo="inicio"]) .pppoe-mini-resumen{display:none!important}
 </section>
 
 
-            <footer class="pie">UBB Comunicaciones · Gestión de clientes, paquetes, perfiles y velocidades · Modo consulta</footer>
         </main>
     </div>
 </div>
