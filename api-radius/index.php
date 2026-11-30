@@ -260,7 +260,16 @@ function apiBuscarEquipo(PDO $radius, int $idServicio): array
         $st->execute([$idServicio, $servicio['id_cliente']]);
         $cuentas = $st->fetchAll(PDO::FETCH_COLUMN);
         if (count($cuentas) === 1) {
-            return apiEquipoPppoe($radius, $idServicio, (string) $cuentas[0]);
+            try {
+                return apiEquipoPppoe($radius, $idServicio, (string) $cuentas[0]);
+            } catch (ApiError $e) {
+                // La cuenta que dice integracion_winbox no existe en RADIUS (p. ej. guardó el modelo en vez del usuario):
+                // usar la asignación del inventario si apunta a un equipo que sí está en RADIUS.
+                if ($e->resultado === 'SIN_RELACION' && ($porAsignacion = apiEquipoPorAsignacion($radius, $jam, $idServicio)) !== null) {
+                    return $porAsignacion;
+                }
+                throw $e;
+            }
         }
         if (count($cuentas) === 0 && ($porAsignacion = apiEquipoPorAsignacion($radius, $jam, $idServicio)) !== null) {
             return $porAsignacion;   // servicio nuevo: Jamileth ya lo asignó, aunque integracion_winbox aún no lo tenga
@@ -281,6 +290,10 @@ function apiBuscarEquipo(PDO $radius, int $idServicio): array
         $mac = rdNormalizarMac((string) $fila['mac']);
         $cliente = rdLeerCliente($radius, $mac);
     } catch (Throwable $e) {
+        // La MAC de integracion_winbox no está en RADIUS: usar la asignación del inventario si sí lo está.
+        if (($porAsignacion = apiEquipoPorAsignacion($radius, $jam, $idServicio)) !== null) {
+            return $porAsignacion;
+        }
         throw new ApiError(409, 'SIN_RELACION', "El equipo del servicio $idServicio no está dado de alta en RADIUS.");
     }
     if (strpos($cliente['ip'], $cfg['prefijo']) !== 0) {
