@@ -5,7 +5,7 @@
  *   GET  /api-radius/v1/salud
  *   GET  /api-radius/v1/servicios                 lista con estado (todos los relacionados, o ?ids=1,2,3)
  *   GET  /api-radius/v1/servicios/{id_servicio}     (DHCP o PPPoE; tipo DHCP|PPPOE, usuario en PPPoE)
- *   POST /api-radius/v1/servicios/{id_servicio}/suspender
+ *   POST /api-radius/v1/servicios/{id_servicio}/suspender     (DHCP y PPPoE; en PPPoE se tira la sesión activa)
  *   POST /api-radius/v1/servicios/{id_servicio}/reactivar
  *   GET  /api-radius/v1/equipos/{nombre}          qué es un equipo según RADIUS: tipo DHCP|PPPOE, MAC, IP,
  *   GET  /api-radius/v1/equipos?mac=AA:BB:…        servidor DHCP, plan, estado y servicios donde está ligado
@@ -255,6 +255,61 @@ function apiEquipoPppoe(PDO $radius, int $idServicio, string $cuenta): array
         'perfil' => $datos['Mikrotik-Group'] ?? '',
         'cfg' => ['vlan' => null],
     ];
+}
+
+/** Tira la sesión PPPoE activa para que el cambio aplique de inmediato (igual que el panel). Devuelve si estaba conectado. */
+function apiPpReconectar(\RouterOS\Client $router, string $usuario): bool
+{
+    $hubo = false;
+    $activas = $router->query((new \RouterOS\Query('/ppp/active/print', ['=.proplist=.id']))->where('name', $usuario))->read();
+    foreach ($activas as $a) {
+        if (isset($a['.id'])) {
+            $router->query((new \RouterOS\Query('/ppp/active/remove'))->equal('.id', (string) $a['.id']))->read();
+            $hubo = true;
+        }
+    }
+    return $hubo;
+}
+
+/** Suspende o reactiva una cuenta PPPoE en RADIUS con los mismos pasos que el botón del panel. */
+function apiPpAplicar(PDO $radius, \RouterOS\Client $router, array $eq, string $accion): string
+{
+    $u = (string) $eq['usuario'];
+    $ip = (string) ($eq['ip'] ?? '');
+    if ($accion === 'suspender') {
+        $radius->beginTransaction();
+        $radius->prepare("REPLACE INTO ubb_suspensiones (username, lista_original, ip, origen) VALUES (?, ?, ?, ?)")
+            ->execute([$u, 'perfil ' . $eq['perfil'], $ip, API_ORIGEN]);
+        $radius->prepare("DELETE FROM radreply WHERE username = ? AND attribute = 'Mikrotik-Address-List'")->execute([$u]);
+        $radius->prepare("INSERT INTO radreply (username, attribute, op, value) VALUES (?, 'Mikrotik-Address-List', ':=', ?)")
+            ->execute([$u, RD_LISTA_DEUDORES]);
+        $radius->commit();
+        // Antes de tirar la sesión: el monitoreo lo cuenta como corte por pago y no como falla.
+        rdAvisarMonitoreo($radius, 'BAJA_PAGO', ['usuario' => $u], 'Adeudo mensual', API_ORIGEN, $ip);
+        $conectado = apiPpReconectar($router, $u);
+        rdBitacora($radius, $u, $ip, 'suspender', 'PPPoE, estaba ' . $eq['perfil'], API_ORIGEN);
+        return "Suspendido: $u ($ip). " . ($conectado ? 'Se tiró la sesión; al reconectarse ve la página de adeudo.' : 'No estaba conectado; al conectarse verá la página de adeudo.');
+    }
+    $radius->beginTransaction();
+    $radius->prepare("DELETE FROM radreply WHERE username = ? AND attribute = 'Mikrotik-Address-List'")->execute([$u]);
+    $radius->prepare("DELETE FROM ubb_suspensiones WHERE username = ?")->execute([$u]);
+    $radius->commit();
+    $conectado = apiPpReconectar($router, $u);
+    rdBitacora($radius, $u, $ip, 'reactivar', 'PPPoE, vuelve a ' . $eq['perfil'], API_ORIGEN);
+    rdAvisarMonitoreo($radius, 'REACTIVACION', ['usuario' => $u], 'Pago registrado', API_ORIGEN, $ip);
+    return "Reactivado: $u ($ip) con su perfil " . $eq['perfil'] . '. ' . ($conectado ? 'Se reconectó.' : 'Tomará su plan al conectarse.');
+}
+
+/** Vuelve a leer la cuenta PPPoE después del cambio (lista y perfil). */
+function apiPpReleer(PDO $radius, array $eq): array
+{
+    $st = $radius->prepare("SELECT attribute, value FROM radreply WHERE username = ?");
+    $st->execute([$eq['usuario']]);
+    $datos = [];
+    foreach ($st->fetchAll() as $f) {
+        $datos[(string) $f['attribute']] = (string) $f['value'];
+    }
+    return ['lista' => $datos['Mikrotik-Address-List'] ?? '', 'perfil' => $datos['Mikrotik-Group'] ?? $eq['perfil']] + $eq;
 }
 
 /** Estado y plan actuales del equipo (el plan de un suspendido es el que tenía guardado). */
@@ -599,9 +654,6 @@ try {
     }
 
     $eq = apiBuscarEquipo($apiPdo, $idServicio);
-    if ($eq['tipo'] === 'PPPOE') {
-        throw new ApiError(409, 'NO_APLICADO', 'Suspender o reactivar clientes PPPoE por la API todavía no está habilitado; por ahora se hace desde el panel. No se cambió nada.');
-    }
     $antes = apiEstado($apiPdo, $eq);
     $quiere = $accion === 'suspender' ? 'SUSPENDIDO' : 'ACTIVO';
     $base = [
@@ -610,6 +662,8 @@ try {
         'accion' => $accion,
         'estado_anterior' => $antes['estado'],
         'tipo' => $eq['tipo'],
+        'usuario' => $eq['usuario'] ?? null,
+        'mac' => $eq['mac'] ?? null,
         'ip' => $eq['ip'],
         'plan' => $antes['plan'],
     ];
@@ -622,16 +676,24 @@ try {
             + ['mensaje' => 'Simulación: el servicio se ' . ($accion === 'suspender' ? 'suspendería' : 'reactivaría') . '. No se cambió nada.']);
     } else {
         try {
-            $router = uispConectarRouter($eq['cfg']['router']);
-            rdIdsLista($router, $eq['ip']);   // comprueba que el router responde antes de cambiar nada
+            $router = uispConectarRouter($eq['tipo'] === 'PPPOE' ? null : $eq['cfg']['router']);
+            if ($eq['tipo'] === 'PPPOE') {
+                $router->query(new \RouterOS\Query('/system/identity/print'))->read();   // el router responde
+            } else {
+                rdIdsLista($router, $eq['ip']);   // comprueba que el router responde antes de cambiar nada
+            }
         } catch (Throwable $e) {
             error_log('API RADIUS: router sin respuesta: ' . $e->getMessage());
             throw new ApiError(502, 'ROUTER_SIN_RESPUESTA', 'El router no respondió; no se cambió nada. Se puede reintentar con el mismo solicitud_id.');
         }
         try {
-            $mensaje = $accion === 'suspender'
-                ? rdSuspender($apiPdo, $router, $eq['mac'], API_ORIGEN)
-                : rdReactivar($apiPdo, $router, $eq['cfg'], $eq['mac'], API_ORIGEN);
+            if ($eq['tipo'] === 'PPPOE') {
+                $mensaje = apiPpAplicar($apiPdo, $router, $eq, $accion);
+            } else {
+                $mensaje = $accion === 'suspender'
+                    ? rdSuspender($apiPdo, $router, $eq['mac'], API_ORIGEN)
+                    : rdReactivar($apiPdo, $router, $eq['cfg'], $eq['mac'], API_ORIGEN);
+            }
         } catch (RuntimeException $e) {
             // Solo las reglas del negocio (RuntimeException "simple", p. ej. una suspensión de UISP que no se
             // pudo quitar allá) se devuelven como 409: en esos casos no se cambió nada. Fallas de base de datos
@@ -641,10 +703,13 @@ try {
             }
             throw new ApiError(409, 'NO_APLICADO', $e->getMessage());
         }
+        $quienBit = $eq['tipo'] === 'PPPOE' ? (string) $eq['usuario'] : (string) $eq['mac'];
         if ($motivo !== '' || $referencia !== '') {
-            rdBitacora($apiPdo, $eq['mac'], $eq['ip'], $accion . '-pagos', trim("solicitud $solicitud $motivo $referencia"), API_ORIGEN);
+            rdBitacora($apiPdo, $quienBit, (string) $eq['ip'], $accion . '-pagos', trim("solicitud $solicitud $motivo $referencia"), API_ORIGEN);
         }
-        $despues = apiEstado($apiPdo, ['lista' => rdLeerCliente($apiPdo, $eq['mac'])['lista']] + $eq);
+        $despues = $eq['tipo'] === 'PPPOE'
+            ? apiEstado($apiPdo, apiPpReleer($apiPdo, $eq))
+            : apiEstado($apiPdo, ['lista' => rdLeerCliente($apiPdo, $eq['mac'])['lista']] + $eq);
         $respuesta = ['resultado' => 'APLICADO', 'estado_actual' => $despues['estado']] + $base
             + ['plan' => $despues['plan'], 'mensaje' => $mensaje];
     }
