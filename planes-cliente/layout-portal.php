@@ -190,9 +190,8 @@ function portalMenu(string $moduloActual, array $estado = []): string
         . '<nav class="sidebar-nav" aria-label="Módulos del sistema">'
         . '<div class="nav-group"><span class="nav-group-label">General</span>'
         . portalEnlace('inicio', $moduloActual, '⌂', 'Inicio') . '</div>'
-        . '<div class="nav-group"><span class="nav-group-label">Planes y perfiles</span>'
-        . portalEnlace('catalogo', $moduloActual, '◇', 'Catálogo comercial')
-        . portalEnlace('perfiles', $moduloActual, '≋', 'Perfiles MikroTik') . '</div>'
+        . '<div class="nav-group"><span class="nav-group-label">Planes</span>'
+        . portalEnlace('catalogo', $moduloActual, '◇', 'Catálogo comercial') . '</div>'
         . '<div class="nav-group"><span class="nav-group-label">Monitoreo y control</span>'
         . portalEnlace('radius-dhcp', $moduloActual, '⇄', 'Clientes DHCP RADIUS')
         . portalEnlace('radius-pppoe', $moduloActual, '⇆', 'Clientes PPPoE RADIUS')

@@ -13,7 +13,7 @@ date_default_timezone_set('America/Mexico_City');
 
 // "Gestión de cambios" (solicitudes/historial) se retiró del menú; el código y la tabla historial_cambios
 // se conservan. Los enlaces viejos llevan a la Bitácora.
-$modulosPermitidos = ['inicio', 'catalogo', 'perfiles', 'radius-dhcp', 'radius-pppoe', 'bitacora', 'avisos', 'notificaciones'];
+$modulosPermitidos = ['inicio', 'catalogo', 'radius-dhcp', 'radius-pppoe', 'bitacora', 'avisos', 'notificaciones'];
 if (in_array($_GET['modulo'] ?? '', ['solicitudes', 'historial'], true)) {
     header('Location: ?modulo=bitacora');
     exit;
@@ -1739,7 +1739,6 @@ function haceCuanto(string $fecha): string
 
 <title><?= escapar((['inicio'=>'Inicio','catalogo'=>'Catálogo comercial','perfiles'=>'Perfiles MikroTik','historial'=>'Gestión de cambios','solicitudes'=>'Gestión de cambios'])[$moduloActual] ?? 'Inicio') ?> | UBB Comunicaciones</title>
 
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 
 <style>
 :root{
@@ -2328,10 +2327,21 @@ body:not([data-modulo="inicio"]) .pppoe-mini-resumen{display:none!important}
                 </div>
             </section>
             <section class="tb-card" style="animation-delay:.25s">
-                <div class="tb-cab"><h2>PPPoE por plan</h2></div>
-                <div class="tb-planes">
-                    <?php foreach ($tab['planes'] as $plan => $n): ?>
-                        <div class="tb-plan"><span><?= escapar((string) $plan) ?></span><b><?= (int) $n ?></b></div>
+                <?php
+                    $nombresPlan = ['20M' => 'Básico', '30M' => 'Intermedio', '60M' => 'Avanzado'];
+                    $totalPlanes = max(1, array_sum($tab['planes']));
+                    $maxPlan = max([1] + array_values($tab['planes']));
+                ?>
+                <div class="tb-cab"><h2>Uso de perfiles</h2><span class="tb-pie" style="margin:0"><?= count($tab['planes']) ?> perfiles · PPPoE</span></div>
+                <div class="tb-perfiles">
+                    <?php $i = 0; foreach ($tab['planes'] as $plan => $n): $i++; ?>
+                        <div class="tb-perfil">
+                            <div class="tb-perfil-top">
+                                <span><b><?= escapar($nombresPlan[$plan] ?? 'Plan') ?></b> <small><?= escapar((string) $plan) ?></small></span>
+                                <span><b><?= number_format($n) ?></b> <small><?= (int) round($n * 100 / $totalPlanes) ?>%</small></span>
+                            </div>
+                            <span class="tb-barra tb-barra-gruesa"><span class="tb-tono<?= min($i, 4) ?>" style="width:<?= max(2, (int) round($n * 100 / $maxPlan)) ?>%"></span></span>
+                        </div>
                     <?php endforeach; ?>
                 </div>
                 <div class="tb-nota">
@@ -2392,6 +2402,13 @@ body:not([data-modulo="inicio"]) .pppoe-mini-resumen{display:none!important}
     .tb-vlan b{text-align:right;font-variant-numeric:tabular-nums}
     a.tb-vlan:hover span:first-child{color:var(--plum-3)}
     .tb-tenue .tb-barra>span{opacity:.6}
+    .tb-perfiles{display:flex;flex-direction:column;gap:16px}
+    .tb-perfil-top{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:14px}
+    .tb-perfil-top small{color:var(--muted);font-size:12px;margin-left:4px}
+    .tb-perfil-top b{font-variant-numeric:tabular-nums}
+    .tb-barra-gruesa{height:12px;margin-top:8px}
+    .tb-barra>span.tb-tono1{background:#7c5fe0}.tb-barra>span.tb-tono2{background:#9b84ea}.tb-barra>span.tb-tono3{background:#b8a7f2}.tb-barra>span.tb-tono4{background:#d4c9f7}
+    [data-tema="oscuro"] .tb-barra>span.tb-tono1{background:#C4B5FD}[data-tema="oscuro"] .tb-barra>span.tb-tono2{background:#A78BFA}[data-tema="oscuro"] .tb-barra>span.tb-tono3{background:#8B6FE6}[data-tema="oscuro"] .tb-barra>span.tb-tono4{background:#6D5BA8}
     .tb-planes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
     .tb-plan{background:var(--surface-soft);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
     .tb-plan span{display:block;font-size:13px;color:var(--muted)}
@@ -2462,7 +2479,7 @@ body:not([data-modulo="inicio"]) .pppoe-mini-resumen{display:none!important}
                     <span class="etiqueta"><?= count($planesDisponibles) ?> perfiles</span>
                 </div>
                 <?php if ($totalClientes > 0): ?>
-                    <div class="grafica-contenedor"><canvas id="graficaPlanes"></canvas></div>
+                    <p class="empty-copy">El uso de perfiles está en Inicio.</p>
                 <?php else: ?>
                     <p class="empty-copy">No hay datos suficientes para mostrar la gráfica.</p>
                 <?php endif; ?>
@@ -2852,7 +2869,7 @@ const valoresGrafica = <?= json_encode($datosGraficaValores, JSON_NUMERIC_CHECK)
 
 const lienzoGrafica = document.getElementById('graficaPlanes');
 
-if (lienzoGrafica) {
+if (lienzoGrafica && window.Chart) {
 
     const etiquetasValores = {
         id: 'etiquetasValores',
