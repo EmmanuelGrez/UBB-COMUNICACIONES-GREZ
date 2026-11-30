@@ -225,6 +225,39 @@ function avBuscarModemBase(string $entrada): array
         'estado' => (string) $filas[0]['estado'], 'fuente' => 'nombre'] + $res;
 }
 
+/**
+ * Contraseña WiFi del módem en el inventario (decisión del ingeniero: la contraseña PPPoE es la misma).
+ * Se busca por nombre del módem y, si no, por MAC (la del inventario, o ±1 / ±7). Solo lee. null si no hay.
+ */
+function avContrasenaWifi(string $nombre, string $mac): ?string
+{
+    if (!function_exists('obtenerPDOJamileth')) {
+        return null;
+    }
+    $pdo = obtenerPDOJamileth();
+    if (trim($nombre) !== '') {
+        $st = $pdo->prepare("SELECT contrasena_wifi FROM equipos WHERE UPPER(TRIM(uisp_nombre)) = UPPER(?) AND contrasena_wifi IS NOT NULL AND TRIM(contrasena_wifi) <> '' LIMIT 2");
+        $st->execute([trim($nombre)]);
+        $r = $st->fetchAll(PDO::FETCH_COLUMN);
+        if (count($r) === 1) {
+            return trim((string) $r[0]);
+        }
+    }
+    $hex = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', $mac));
+    if (strlen($hex) === 12) {
+        foreach ([0, -1, 1, -7, 7] as $d) {
+            $m = implode(':', str_split(str_pad(strtoupper(dechex(hexdec($hex) + $d)), 12, '0', STR_PAD_LEFT), 2));
+            $st = $pdo->prepare("SELECT contrasena_wifi FROM equipos WHERE UPPER(REPLACE(REPLACE(mac, '-', ':'), ' ', '')) = ? AND contrasena_wifi IS NOT NULL AND TRIM(contrasena_wifi) <> '' LIMIT 2");
+            $st->execute([$m]);
+            $r = $st->fetchAll(PDO::FETCH_COLUMN);
+            if (count($r) === 1) {
+                return trim((string) $r[0]);
+            }
+        }
+    }
+    return null;
+}
+
 /** Respuesta JSON del buscador de módems del alta (pantallas DHCP y PPPoE). */
 function avResponderBusquedaModem(string $entrada): void
 {
