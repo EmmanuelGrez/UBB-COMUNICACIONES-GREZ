@@ -232,12 +232,12 @@ if (array_filter($avisos, fn ($a) => ($a['tipo'] ?? '') === AV_TIPO_CAMBIO)) {
 
 // Asignados que ya se dieron de alta en RADIUS: el botón cambia a "Listo".
 $listoAv = [];
-if (array_filter($avisos, fn ($a) => ($a['tipo'] ?? '') === 'EQUIPO_ASIGNADO')) {
+if (array_filter($avisos, fn ($a) => in_array($a['tipo'] ?? '', ['EQUIPO_ASIGNADO', 'EQUIPO_CAMBIADO'], true))) {
     if (!isset($radiusAv)) {
         [$jamAv, $radiusAv] = avConexiones($dbConfig);
     }
     foreach ($avisos as $a) {
-        if (($a['tipo'] ?? '') === 'EQUIPO_ASIGNADO') {
+        if (in_array($a['tipo'] ?? '', ['EQUIPO_ASIGNADO', 'EQUIPO_CAMBIADO'], true)) {
             $d = avDatosEquipo($a);
             try {
                 $listoAv[(int) ($a['id'] ?? 0)] = avYaEnRadius($radiusAv, $d['nombre'], $d['mac']);
@@ -257,7 +257,7 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
 
     <section class="general">
         <div class="g-total"><b><?= count($avisos) ?></b><span>avisos pendientes<br>de revisar</span></div>
-        <div><b><?= count(array_filter($avisos, fn ($a) => ($a['tipo'] ?? '') === 'EQUIPO_ASIGNADO')) ?></b><span>asignados</span></div>
+        <div><b><?= count(array_filter($avisos, fn ($a) => in_array($a['tipo'] ?? '', ['EQUIPO_ASIGNADO', 'EQUIPO_CAMBIADO'], true))) ?></b><span>asignados o cambiados</span></div>
         <div><b><?= count(array_filter($avisos, fn ($a) => ($a['tipo'] ?? '') === 'EQUIPO_RETIRADO')) ?></b><span>retirados</span></div>
         <div><b><?= count($revisionAv) ?></b><span>cambios de paquete</span></div>
     </section>
@@ -271,14 +271,14 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
             <?php foreach ($avisos as $a):
                 $eq = avDatosEquipo($a);
                 $tipo = (string) ($a['tipo'] ?? '');
-                $asignado = $tipo === 'EQUIPO_ASIGNADO';
+                $asignado = $tipo === 'EQUIPO_ASIGNADO' || $tipo === 'EQUIPO_CAMBIADO';   // cambiado = se asignó otro módem
                 $rev = $revisionAv[(int) ($a['id'] ?? 0)] ?? null;
                 $bloqueado = $rev && $rev['ok'] && !$rev['aplicado'];
             ?>
                 <tr>
                     <td data-t="Fecha" class="mono"><?= escapar(date('d/m H:i', strtotime((string) ($a['fecha_creacion'] ?? 'now')))) ?></td>
                     <td data-t="Aviso">
-                        <span class="pill <?= $asignado ? 'ok' : ($tipo === 'EQUIPO_RETIRADO' ? 'susp' : 'gris') ?>"><?= escapar($asignado ? 'Asignado' : ($tipo === 'EQUIPO_RETIRADO' ? 'Retirado' : str_replace('_', ' ', $tipo))) ?></span>
+                        <span class="pill <?= $tipo === 'EQUIPO_CAMBIADO' ? 'rad' : ($asignado ? 'ok' : ($tipo === 'EQUIPO_RETIRADO' ? 'susp' : 'gris')) ?>"><?= escapar($tipo === 'EQUIPO_CAMBIADO' ? 'Cambio de equipo' : ($asignado ? 'Asignado' : ($tipo === 'EQUIPO_RETIRADO' ? 'Retirado' : str_replace('_', ' ', $tipo)))) ?></span>
                         <br><small><?= escapar((string) ($a['mensaje'] ?? '')) ?></small>
                     </td>
                     <td data-t="Servicio"><b><?= escapar((string) ($a['codigo_servicio'] ?? '')) ?></b>
