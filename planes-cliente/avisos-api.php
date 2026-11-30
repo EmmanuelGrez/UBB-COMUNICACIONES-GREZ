@@ -67,12 +67,16 @@ function avInventario(string $mac): array
     }
     $base = hexdec($hex);
     $sinRespuesta = '';
-    foreach ([0, -1, 1] as $delta) {
+    foreach ([0, -1, 1, -7, 7] as $delta) {
         $h = str_pad(strtoupper(dechex($base + $delta)), 12, '0', STR_PAD_LEFT);
         $m = implode(':', str_split($h, 2));
         $r = avApi('GET', '/equipos.php?mac=' . rawurlencode($m), 5);
         if ($r['ok'] && !empty($r['datos']['equipo'])) {
             $eq = $r['datos']['equipo'];
+            // ±7 solo vale para los TPX (su MAC WAN es la etiqueta +7); en otros sería otro equipo.
+            if (abs($delta) === 7 && !preg_match('/^UBB[-_]TPX/i', (string) ($eq['nombre_red'] ?? ''))) {
+                continue;
+            }
             $serv = $r['datos']['servicio'] ?? null;
             return [
                 'estado' => 'EN_INVENTARIO',
@@ -96,12 +100,41 @@ function avInventario(string $mac): array
 }
 
 /**
+ * MAC de la etiqueta y la que verá el router en DHCP (etiqueta +1; TPX +7).
+ * Regla acordada: el inventario guarda la MAC de la etiqueta. Los equipos importados de RADIUS traían la del router,
+ * pero esos ya están dados de alta (el alta lo detecta y avisa).
+ */
+function avMacEtiquetaYRouter(string $mac, string $nombre): array
+{
+    $hex = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', $mac));
+    if (strlen($hex) !== 12) {
+        return ['etiqueta' => '', 'router' => '', 'tipo' => '?'];
+    }
+    $fmt = fn (int $n) => implode(':', str_split(str_pad(strtoupper(dechex($n)), 12, '0', STR_PAD_LEFT), 2));
+    $paso = preg_match('/^UBB[-_]TPX/i', $nombre) ? 7 : 1;
+    $base = hexdec($hex);
+    return ['etiqueta' => $fmt($base), 'router' => $fmt($base + $paso), 'tipo' => 'etiqueta'];
+}
+
+/**
  * Busca un módem en el inventario de la plataforma para dar de alta sin escribir la MAC a mano.
  * Acepta: nombre del módem (UBB-TP5E6C8A, columna equipos.uisp_nombre), número de servicio de UISP
  * (API /equipos.php?servicio=), o una MAC. La MAC del inventario es la que ve el router (no la etiqueta).
  * Devuelve ['ok' => bool, 'mensaje', 'mac', 'nombre', 'modelo', 'cliente', 'servicio_uisp', 'estado', 'fuente'].
  */
 function avBuscarModem(string $entrada): array
+{
+    $r = avBuscarModemBase($entrada);
+    if (!empty($r['ok'])) {
+        $par = avMacEtiquetaYRouter((string) $r['mac'], (string) $r['nombre']);
+        $r['mac_etiqueta'] = $par['etiqueta'];
+        $r['mac_router'] = $par['router'];
+        $r['mac_tipo'] = $par['tipo'];
+    }
+    return $r;
+}
+
+function avBuscarModemBase(string $entrada): array
 {
     $e = trim($entrada);
     $res = ['ok' => false, 'mensaje' => '', 'mac' => '', 'nombre' => '', 'modelo' => '', 'cliente' => '',
@@ -163,6 +196,20 @@ function avBuscarModem(string $entrada): array
         error_log('UBB panel: inventario por nombre: ' . $ex->getMessage());
         return ['mensaje' => 'No se pudo consultar el inventario de la plataforma. Intenta de nuevo.'] + $res;
     }
+    if (!$filas && preg_match('/^UBB[-_][A-Z0-9]{3}([0-9A-F]{4,5})$/i', $e, $mm)) {
+        // Registrado sin nombre: se busca por el final de la MAC de la etiqueta (o la del router, ±1 / +7 en TPX).
+        $cola = strtoupper(substr($mm[1], -4));
+        try {
+            $st = obtenerPDOJamileth()->prepare("SELECT uisp_nombre, mac, estado, ubicacion FROM equipos
+                WHERE (uisp_nombre IS NULL OR TRIM(uisp_nombre) = '') AND UPPER(REPLACE(REPLACE(mac, ':', ''), '-', '')) LIKE ? LIMIT 3");
+            $st->execute(['%' . $cola]);
+            $filas = $st->fetchAll(PDO::FETCH_ASSOC);
+            foreach ($filas as &$f) { $f['uisp_nombre'] = strtoupper($e); }
+            unset($f);
+        } catch (Throwable $ex) {
+            error_log('UBB panel: inventario por final de MAC: ' . $ex->getMessage());
+        }
+    }
     if (!$filas) {
         return ['mensaje' => "El módem $e no está en el inventario de la plataforma. Pídele a Jamileth que lo registre."] + $res;
     }
@@ -192,7 +239,7 @@ function avExigirInventario(string $mac): string
 {
     $inv = avInventario($mac);
     if ($inv['estado'] === 'NO_REGISTRADA') {
-        throw new RuntimeException("La MAC $mac no está en el inventario de la plataforma (tampoco la de la etiqueta ±1). "
+        throw new RuntimeException("La MAC $mac no está en el inventario de la plataforma (tampoco como MAC de la etiqueta). "
             . 'Pídele a Jamileth que registre primero el equipo. No se dio de alta.');
     }
     if ($inv['estado'] === 'SIN_RESPUESTA') {

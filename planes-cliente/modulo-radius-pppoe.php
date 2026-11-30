@@ -493,7 +493,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'alta_
             // Viene del inventario: el usuario es el nombre del módem en la plataforma (se vuelve a revisar aquí).
             $inv = avBuscarModem($nombreInv);
             $macPost = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', (string) ($_POST['mac'] ?? '')));
-            if (!$inv['ok'] || strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', $inv['mac'])) !== $macPost) {
+            $macsInv = array_map(fn ($x) => strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', (string) $x)),
+                [$inv['mac'] ?? '', $inv['mac_etiqueta'] ?? '', $inv['mac_router'] ?? '']);
+            if (!$inv['ok'] || !in_array($macPost, array_filter($macsInv), true)) {
                 throw new RuntimeException('El módem del inventario cambió o no coincide. Vuelve a buscarlo. No se dio de alta.');
             }
             $usuario = $inv['nombre'];
@@ -614,7 +616,7 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
     <details class="caja plegable" id="pp-alta" <?= ($flashPpError !== '' || $soloRadiusPp !== [] || $altaMacPp !== '') ? 'open' : '' ?>>
         <summary>Dar de alta una cuenta PPPoE nueva en RADIUS</summary>
         <p class="sub" style="margin:0 0 12px">Solo crea cuentas nuevas; no cambia ninguna existente. Revisa que el usuario no exista
-            en el router ni en RADIUS. El usuario se arma solo: <b>UBB-</b> + modelo + últimos 5 de la MAC LAN.
+            en el router ni en RADIUS. Busca el módem en el inventario de la plataforma (nombre o servicio de UISP): el usuario es su nombre y la MAC se llena sola.
             La IP sigue la regla de asignación: la que está justo debajo de la última dada (de arriba hacia abajo), y será siempre la misma.
             Mientras RADIUS para PPPoE no esté encendido en el router, la cuenta queda lista pero no se usa.</p>
         <?php if (!$routerOkPp): ?>
@@ -904,7 +906,7 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
                 if (!d.ok) { msgModem.className = 'campo-msg mal'; msgModem.textContent = d.mensaje || 'No se encontró.'; return; }
                 if (!d.nombre) { msgModem.className = 'campo-msg mal'; msgModem.textContent = 'Ese equipo no tiene nombre en el inventario; pídele a Jamileth que lo registre.'; return; }
                 nombreInv.value = d.nombre;
-                mac.value = d.mac;
+                mac.value = d.mac_etiqueta || d.mac;
                 if (d.modelo) modelo.value = d.modelo;
                 revisar();
                 msgModem.className = 'campo-msg bien';
