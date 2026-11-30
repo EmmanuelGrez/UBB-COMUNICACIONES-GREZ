@@ -156,6 +156,68 @@ function apiAutenticar(): array
  * Busca el equipo DHCP de un servicio de UBB Pagos.
  * Devuelve ['mac', 'ip', 'lista', 'cfg' (VLAN), 'tipo' => 'DHCP'].
  */
+/**
+ * Respaldo: si integracion_winbox no tiene relación para el servicio, usar la asignación del inventario
+ * (asignaciones_equipo, lo que Jamileth asigna a mano). PPPoE por nombre del módem; DHCP por MAC
+ * (la del inventario o la que ve el router: +1, TPX +7). Solo si queda exactamente UN equipo en RADIUS.
+ * Devuelve el equipo, o null si no hay asignación que se encuentre en RADIUS.
+ */
+function apiEquipoPorAsignacion(PDO $radius, PDO $jam, int $idServicio): ?array
+{
+    try {
+        $st = $jam->prepare("SELECT e.uisp_nombre, e.mac FROM asignaciones_equipo a JOIN equipos e ON e.id_equipo = a.id_equipo
+                             WHERE a.id_servicio = ? AND a.fecha_retiro IS NULL");
+        $st->execute([$idServicio]);
+        $filas = $st->fetchAll();
+    } catch (Throwable $e) {
+        error_log('API RADIUS: sin asignaciones del inventario: ' . $e->getMessage());
+        return null;
+    }
+    $encontrados = [];
+    foreach ($filas as $f) {
+        $nombre = trim((string) $f['uisp_nombre']);
+        if ($nombre !== '') {
+            $st = $radius->prepare("SELECT username FROM radcheck WHERE LOWER(username) = ? AND attribute = 'Cleartext-Password'");
+            $st->execute([strtolower($nombre)]);
+            if ($st->fetchColumn() !== false) {
+                $encontrados['PPPOE|' . strtolower($nombre)] = ['tipo' => 'PPPOE', 'cuenta' => $nombre];
+                continue;
+            }
+        }
+        $hex = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', (string) $f['mac']));
+        if (strlen($hex) !== 12) {
+            continue;
+        }
+        $paso = preg_match('/^UBB[-_]TPX/i', $nombre) ? 7 : 1;
+        foreach ([0, $paso] as $d) {
+            $mac = implode(':', str_split(str_pad(strtoupper(dechex(hexdec($hex) + $d)), 12, '0', STR_PAD_LEFT), 2));
+            $st = $radius->prepare("SELECT username FROM radcheck WHERE username = ? AND attribute = 'Auth-Type'");
+            $st->execute([$mac]);
+            if ($st->fetchColumn() !== false) {
+                $encontrados['DHCP|' . $mac] = ['tipo' => 'DHCP', 'mac' => $mac];
+                break;
+            }
+        }
+    }
+    if (count($encontrados) > 1) {
+        throw new ApiError(409, 'SIN_RELACION', "El servicio $idServicio tiene varios equipos asignados en el inventario; no se hace nada para no afectar al equivocado.");
+    }
+    if (!$encontrados) {
+        return null;
+    }
+    $e = reset($encontrados);
+    if ($e['tipo'] === 'PPPOE') {
+        return apiEquipoPppoe($radius, $idServicio, (string) $e['cuenta']);
+    }
+    $cliente = rdLeerCliente($radius, $e['mac']);
+    foreach (rdVlans() as $vlan => $cfg) {
+        if (strpos((string) $cliente['ip'], $cfg['prefijo']) === 0) {
+            return ['mac' => $e['mac'], 'ip' => $cliente['ip'], 'lista' => $cliente['lista'], 'cfg' => $cfg + ['vlan' => (string) $vlan], 'tipo' => 'DHCP'];
+        }
+    }
+    throw new ApiError(409, 'SIN_RELACION', "El equipo asignado al servicio $idServicio tiene una IP que no corresponde a ninguna VLAN migrada.");
+}
+
 function apiBuscarEquipo(PDO $radius, int $idServicio): array
 {
     try {
@@ -199,6 +261,9 @@ function apiBuscarEquipo(PDO $radius, int $idServicio): array
         $cuentas = $st->fetchAll(PDO::FETCH_COLUMN);
         if (count($cuentas) === 1) {
             return apiEquipoPppoe($radius, $idServicio, (string) $cuentas[0]);
+        }
+        if (count($cuentas) === 0 && ($porAsignacion = apiEquipoPorAsignacion($radius, $jam, $idServicio)) !== null) {
+            return $porAsignacion;   // servicio nuevo: Jamileth ya lo asignó, aunque integracion_winbox aún no lo tenga
         }
         throw new ApiError(409, 'SIN_RELACION', count($cuentas) === 0
             ? "El servicio $idServicio no tiene un equipo relacionado (ni DHCP ni PPPoE)."
@@ -507,9 +572,11 @@ try {
         } else {
             try {
                 $ids = array_map('intval', apiPdoJamileth()->query(
-                    "SELECT DISTINCT id_servicio FROM integracion_winbox
+                    "SELECT id_servicio FROM integracion_winbox
                      WHERE UPPER(estado_vinculacion) LIKE 'RELACIONADO%' AND id_servicio IS NOT NULL
                        AND (tipo_fuente = 'DHCP' OR (pppoe_name IS NOT NULL AND TRIM(pppoe_name) <> ''))
+                     UNION
+                     SELECT id_servicio FROM asignaciones_equipo WHERE fecha_retiro IS NULL AND id_servicio IS NOT NULL
                      ORDER BY id_servicio")->fetchAll(PDO::FETCH_COLUMN));
             } catch (Throwable $e) {
                 error_log('API RADIUS: sin lista de UBB Pagos: ' . $e->getMessage());
