@@ -165,7 +165,7 @@ function avBuscarModemBase(string $entrada): array
         }));
         $cliente = (string) ($r['datos']['servicio']['cliente'] ?? '');
         if (count($modems) === 0) {
-            return ['mensaje' => "El servicio de UISP $e ($cliente) no tiene módem asignado en la plataforma. Pídele a Jamileth que se lo asigne."] + $res;
+            return ['mensaje' => "El servicio de UISP $e ($cliente) no tiene módem asignado en la plataforma. Hay que asignárselo en la plataforma de servicios."] + $res;
         }
         if (count($modems) > 1) {
             return ['mensaje' => "El servicio de UISP $e ($cliente) tiene varios módems: "
@@ -175,7 +175,7 @@ function avBuscarModemBase(string $entrada): array
         $q = $modems[0];
         $hexQ = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', (string) ($q['mac'] ?? '')));
         if (strlen($hexQ) !== 12) {
-            return ['mensaje' => 'El módem ' . ($q['nombre_red'] ?? '') . ' no tiene MAC en la plataforma. Pídele a Jamileth que la registre.'] + $res;
+            return ['mensaje' => 'El módem ' . ($q['nombre_red'] ?? '') . ' no tiene MAC en la plataforma. Hay que registrarla en la plataforma de servicios.'] + $res;
         }
         return ['ok' => true, 'mac' => implode(':', str_split($hexQ, 2)), 'nombre' => (string) ($q['nombre_red'] ?? ''),
             'modelo' => $modeloDe((string) ($q['nombre_red'] ?? '')), 'cliente' => $cliente, 'servicio_uisp' => $e,
@@ -211,14 +211,14 @@ function avBuscarModemBase(string $entrada): array
         }
     }
     if (!$filas) {
-        return ['mensaje' => "El módem $e no está en el inventario de la plataforma. Pídele a Jamileth que lo registre."] + $res;
+        return ['mensaje' => "El módem $e no está en el inventario de la plataforma. Hay que registrarlo en la plataforma de servicios."] + $res;
     }
     if (count($filas) > 1) {
-        return ['mensaje' => "El nombre $e aparece " . count($filas) . ' veces en el inventario. Pídele a Jamileth que lo corrija.'] + $res;
+        return ['mensaje' => "El nombre $e aparece " . count($filas) . ' veces en el inventario. Hay que corregirlo en la plataforma de servicios.'] + $res;
     }
     $hexF = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', (string) $filas[0]['mac']));
     if (strlen($hexF) !== 12) {
-        return ['mensaje' => "El módem $e está en el inventario pero sin MAC. Pídele a Jamileth que la registre."] + $res;
+        return ['mensaje' => "El módem $e está en el inventario pero sin MAC. Hay que registrarla en la plataforma de servicios."] + $res;
     }
     $nombre = trim((string) $filas[0]['uisp_nombre']);
     return ['ok' => true, 'mac' => implode(':', str_split($hexF, 2)), 'nombre' => $nombre, 'modelo' => $modeloDe($nombre),
@@ -273,10 +273,10 @@ function avExigirInventario(string $mac): string
     $inv = avInventario($mac);
     if ($inv['estado'] === 'NO_REGISTRADA') {
         throw new RuntimeException("La MAC $mac no está en el inventario de la plataforma (tampoco como MAC de la etiqueta). "
-            . 'Pídele a Jamileth que registre primero el equipo. No se dio de alta.');
+            . 'Primero hay que registrar el equipo en la plataforma de servicios. No se dio de alta.');
     }
     if ($inv['estado'] === 'SIN_RESPUESTA') {
-        return ' OJO: no se pudo revisar el inventario de la plataforma (' . $inv['mensaje'] . '); confírmalo con Jamileth.';
+        return ' OJO: no se pudo revisar el inventario de la plataforma (' . $inv['mensaje'] . '); confírmalo en la plataforma de servicios.';
     }
     return ' Inventario: ' . ($inv['nombre_red'] ?: 'sin nombre de red') . ' (' . $inv['mac'] . ($inv['vecina'] ? ', MAC de la etiqueta' : '') . ')'
         . ($inv['asignado'] ? ', asignado' . ($inv['servicio'] !== '' ? ' al servicio ' . $inv['servicio'] : '') : ', todavía sin asignar a un servicio') . '.';

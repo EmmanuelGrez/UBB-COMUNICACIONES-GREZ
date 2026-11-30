@@ -950,7 +950,7 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
             .then(function (r) { return r.json(); })
             .then(function (d) {
                 if (!d.ok) { msgModem.className = 'campo-msg mal'; msgModem.textContent = d.mensaje || 'No se encontró.'; return; }
-                if (!d.nombre) { msgModem.className = 'campo-msg mal'; msgModem.textContent = 'Ese equipo no tiene nombre en el inventario; pídele a Jamileth que lo registre.'; return; }
+                if (!d.nombre) { msgModem.className = 'campo-msg mal'; msgModem.textContent = 'Ese equipo no tiene nombre en el inventario; hay que registrarlo en la plataforma de servicios.'; return; }
                 nombreInv.value = d.nombre;
                 mac.value = d.mac_etiqueta || d.mac;
                 ponerPass(d.contrasena || '');
