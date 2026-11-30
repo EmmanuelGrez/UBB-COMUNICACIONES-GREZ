@@ -34,11 +34,6 @@ if (!is_string($csrfRd) || $csrfRd === '') {
     $_SESSION['csrf_radius_dhcp'] = $csrfRd;
 }
 
-/* Buscador del alta: trae la MAC del inventario de la plataforma (por nombre del módem o servicio de UISP). Solo lee. */
-if (isset($_GET['buscar_modem'])) {
-    avResponderBusquedaModem((string) $_GET['buscar_modem']);
-}
-
 $mensajeRd = (string) ($_SESSION['flash_radius_dhcp_ok'] ?? '');
 $errorRd = (string) ($_SESSION['flash_radius_dhcp_error'] ?? '');
 $avisoUispRd = (string) ($_SESSION['flash_radius_dhcp_uisp'] ?? '');
@@ -56,6 +51,26 @@ try {
 } catch (Throwable $e) {
     error_log('UBB RADIUS DHCP: sin conexión a radius: ' . $e->getMessage());
     $errorRd = 'No hay conexión con la base radius.';
+}
+
+/* Buscador del alta: trae la MAC del inventario de la plataforma (por nombre del módem o servicio de UISP)
+   y avisa si ya está dada de alta en RADIUS (con la MAC de la etiqueta o con la del router). Solo lee. */
+if (isset($_GET['buscar_modem'])) {
+    $resModem = avBuscarModem((string) $_GET['buscar_modem']);
+    if (!empty($resModem['ok']) && $pdoRd instanceof PDO) {
+        $resModem['ya_en_radius'] = '';
+        foreach (array_unique(array_filter([$resModem['mac'], $resModem['mac_router'] ?? ''])) as $cand) {
+            $st = $pdoRd->prepare("SELECT r.value FROM radcheck c LEFT JOIN radreply r ON r.username = c.username AND r.attribute = 'Framed-IP-Address' WHERE c.username = ? LIMIT 1");
+            $st->execute([$cand]);
+            if (($ipYa = $st->fetchColumn()) !== false) {
+                $resModem['ya_en_radius'] = $cand . ($ipYa ? " (IP $ipYa)" : '');
+            }
+        }
+    }
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode($resModem, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
 }
 
 /* ---------- Firma de estado: el navegador la consulta para refrescarse solo ---------- */
@@ -798,9 +813,16 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
             .then(function (r) { return r.json(); })
             .then(function (d) {
                 if (!d.ok) { msg.className = 'campo-msg mal'; msg.textContent = d.mensaje || 'No se encontró.'; return; }
-                mac.value = d.mac;
+                if (d.ya_en_radius) {
+                    msg.className = 'campo-msg mal';
+                    msg.textContent = (d.nombre || 'Ese módem') + ' ya está dado de alta en RADIUS: ' + d.ya_en_radius + '. No hace falta darlo de alta otra vez.';
+                    return;
+                }
+                // RADIUS necesita la MAC que ve el router: etiqueta +1 (TPX +7).
+                var usar = d.mac_router || d.mac;
+                mac.value = usar;
                 msg.className = 'campo-msg bien';
-                msg.textContent = '✓ ' + (d.nombre || 'Módem') + ' → MAC ' + d.mac
+                msg.textContent = '✓ ' + (d.nombre || 'Módem') + ' · etiqueta ' + (d.mac_etiqueta || d.mac) + ' → MAC que verá el router ' + usar
                     + (d.cliente ? ' · ' + d.cliente : '') + (d.servicio_uisp ? ' · servicio UISP ' + d.servicio_uisp : '')
                     + (d.estado ? ' · ' + d.estado : '');
             })
