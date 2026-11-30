@@ -140,7 +140,8 @@ function avYaEnRadius(?PDO $radius, string $nombre, string $mac): ?string
     $hex = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', $mac));
     if (strlen($hex) === 12) {
         $st = $radius->prepare("SELECT username FROM radcheck WHERE username = ? AND attribute = 'Auth-Type' LIMIT 1");
-        foreach ([0, 1, -1, 7, -7] as $d) {
+        // ±7 solo en los TPX (su MAC del router es la etiqueta +7); en otros sería otro equipo.
+        foreach (preg_match('/^UBB[-_]TPX/i', $nombre) ? [0, 1, -1, 7, -7] : [0, 1, -1] as $d) {
             $m = implode(':', str_split(str_pad(strtoupper(dechex(hexdec($hex) + $d)), 12, '0', STR_PAD_LEFT), 2));
             $st->execute([$m]);
             if (($u = $st->fetchColumn()) !== false) {
