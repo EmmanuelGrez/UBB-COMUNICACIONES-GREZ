@@ -612,8 +612,9 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
     // Viene de "Avisos de equipos": modelo y MAC ya llenos.
     $altaMacPp = preg_match('/^[0-9A-F:.-]{12,17}$/i', (string) ($_GET['alta_mac'] ?? '')) ? strtoupper((string) $_GET['alta_mac']) : '';
     $altaModeloPp = in_array((string) ($_GET['alta_modelo'] ?? ''), PP_MODELOS, true) ? (string) $_GET['alta_modelo'] : '';
+    $altaModemPp = preg_match('/^[A-Za-z0-9_:.-]{3,40}$/', (string) ($_GET['alta_modem'] ?? '')) ? (string) $_GET['alta_modem'] : '';
     ?>
-    <details class="caja plegable" id="pp-alta" <?= ($flashPpError !== '' || $soloRadiusPp !== [] || $altaMacPp !== '') ? 'open' : '' ?>>
+    <details class="caja plegable" id="pp-alta" <?= ($flashPpError !== '' || $soloRadiusPp !== [] || $altaMacPp !== '' || $altaModemPp !== '') ? 'open' : '' ?>>
         <summary>Dar de alta una cuenta PPPoE nueva en RADIUS</summary>
         <p class="sub" style="margin:0 0 12px">Solo crea cuentas nuevas; no cambia ninguna existente. Revisa que el usuario no exista
             en el router ni en RADIUS. Busca el módem en el inventario de la plataforma (nombre o servicio de UISP): el usuario es su nombre y la MAC se llena sola.
@@ -634,7 +635,7 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
             <div class="buscador-modem" style="grid-column:1/-1">
                 <label for="pp-modem">Módem (nombre o número de servicio de UISP)</label>
                 <div style="display:flex;gap:8px;flex-wrap:wrap">
-                    <input id="pp-modem" placeholder="UBB-TP5E6C8A  o  123" autocomplete="off" style="flex:1;min-width:200px">
+                    <input id="pp-modem" value="<?= escapar($altaModemPp ?? '') ?>" placeholder="UBB-TP5E6C8A  o  123" autocomplete="off" style="flex:1;min-width:200px">
                     <button type="button" id="pp-buscar-modem" class="b-plan">Buscar en inventario</button>
                 </div>
                 <small class="campo-msg" id="pp-modem-msg" aria-live="polite">Modelo, MAC y usuario se toman del inventario de la plataforma.</small>
@@ -658,8 +659,9 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
                 <small class="campo-msg" id="pp-usuario-msg" aria-live="polite"></small>
             </div>
             <div>
-                <label for="pp-pass">Contraseña</label>
-                <input id="pp-pass" name="pass" placeholder="vacía = se genera una" autocomplete="new-password">
+                <label for="pp-pass">Contraseña PPPoE</label>
+                <input id="pp-pass" name="pass" placeholder="vacía = se genera una" autocomplete="new-password" aria-describedby="pp-pass-msg">
+                <small class="campo-msg" id="pp-pass-msg">No viene de la plataforma: se crea aquí. Si la dejas vacía se genera y se muestra una sola vez al terminar.</small>
             </div>
             <div>
                 <label for="pp-perfil">Perfil</label>
@@ -921,6 +923,7 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
         botonModem.addEventListener('click', buscarModem);
         campoModem.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); buscarModem(); } });
         campoModem.addEventListener('input', limpiarInv);
+        if (campoModem.value.trim() !== '') buscarModem();   // viene de un aviso: buscarlo solo
     }
 })();
 (function () {
