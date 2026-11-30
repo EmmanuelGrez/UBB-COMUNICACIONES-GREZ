@@ -512,6 +512,47 @@ function obtenerMapaEstadoPppoe(PDO $pdoJamileth): array
 }
 
 /**
+ * Asignaciones vigentes del inventario de la plataforma (lo que Jamileth asigna a mano): módem -> servicio y cliente.
+ * Es la fuente principal; integracion_winbox queda de respaldo. Solo lectura.
+ * Devuelve ['nombre' => [nombre en minúsculas => info], 'mac' => [MAC => info]], info = id_servicio, nombre_cliente, modem.
+ * Por MAC se registran la MAC del inventario y la que verá el router (etiqueta +1; TPX +7).
+ */
+function obtenerAsignacionesModems(PDO $pdoJamileth): array
+{
+    static $cache = null;
+    if ($cache !== null) {
+        return $cache;
+    }
+    $sql = "SELECT a.id_servicio, e.uisp_nombre, e.mac,
+                   CONCAT_WS(' ', c.nombre, c.apellido_paterno, c.apellido_materno) AS nombre_cliente
+            FROM asignaciones_equipo a
+            JOIN equipos e ON e.id_equipo = a.id_equipo
+            JOIN servicios s ON s.id_servicio = a.id_servicio
+            JOIN clientes c ON c.id_cliente = s.id_cliente
+            WHERE a.fecha_retiro IS NULL";
+    $porNombre = [];
+    $exactas = [];
+    $vecinas = [];
+    foreach ($pdoJamileth->query($sql) as $f) {
+        $info = ['id_servicio' => (string) $f['id_servicio'], 'nombre_cliente' => trim((string) $f['nombre_cliente']),
+            'modem' => trim((string) $f['uisp_nombre'])];
+        if ($info['modem'] !== '') {
+            $porNombre[strtolower($info['modem'])] = $info;
+        }
+        $hex = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', (string) $f['mac']));
+        if (strlen($hex) !== 12) {
+            continue;
+        }
+        $base = hexdec($hex);
+        $exactas[implode(':', str_split($hex, 2))] = $info;
+        $paso = preg_match('/^UBB[-_]TPX/i', $info['modem']) ? 7 : 1;
+        $vecinas[implode(':', str_split(str_pad(strtoupper(dechex($base + $paso)), 12, '0', STR_PAD_LEFT), 2))] = $info;
+    }
+    // La MAC exacta del inventario manda sobre la calculada (+1 / +7).
+    return $cache = ['nombre' => $porNombre, 'mac' => $exactas + $vecinas];
+}
+
+/**
  * Cuenta PPPoE -> servicio y cliente según la plataforma de Jamileth (solo RELACIONADO, solo lectura).
  * Si una cuenta aparece en varios servicios, 'servicio' trae todos separados por coma.
  */
@@ -529,6 +570,14 @@ function obtenerServiciosPppoe(PDO $pdoJamileth): array
         $cuenta = (string) $f['cuenta'];
         $mapa[$cuenta]['servicios'][(string) $f['id_servicio']] = true;
         $mapa[$cuenta]['nombre'] = $mapa[$cuenta]['nombre'] ?? (string) $f['nombre'];
+    }
+    // La asignación del inventario manda: es lo que Jamileth asigna y se ve al momento.
+    try {
+        foreach (obtenerAsignacionesModems($pdoJamileth)['nombre'] as $cuenta => $a) {
+            $mapa[$cuenta] = ['servicios' => [$a['id_servicio'] => true], 'nombre' => $a['nombre_cliente']];
+        }
+    } catch (Throwable $e) {
+        error_log('UBB panel: sin asignaciones del inventario: ' . $e->getMessage());
     }
     foreach ($mapa as &$m) {
         $m['servicio'] = implode(', ', array_keys($m['servicios']));
