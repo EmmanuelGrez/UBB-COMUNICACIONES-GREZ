@@ -39,9 +39,14 @@ function avApi(string $metodo, string $ruta, int $espera = 8): array
 function avDatosEquipo(array $a): array
 {
     $msg = (string) ($a['mensaje'] ?? '');
-    $mac = (string) ($a['mac'] ?? '');
-    if ($mac === '' && preg_match('/([0-9A-F]{2}(?::[0-9A-F]{2}){5})/i', $msg, $m)) {
+    $cambio = ($a['tipo'] ?? '') === 'EQUIPO_CAMBIADO';
+    // En un cambio de equipo importa el NUEVO (el mensaje trae primero la MAC anterior).
+    $mac = (string) ($cambio ? ($a['mac_nueva'] ?? $a['mac'] ?? '') : ($a['mac'] ?? ''));
+    if ($mac === '' && $cambio && preg_match('/MAC\s+nueva:?\s*([0-9A-F]{2}(?::[0-9A-F]{2}){5})/i', $msg, $m)) {
         $mac = $m[1];
+    }
+    if ($mac === '' && preg_match_all('/([0-9A-F]{2}(?::[0-9A-F]{2}){5})/i', $msg, $m)) {
+        $mac = $cambio ? end($m[1]) : $m[1][0];
     }
     $nombre = (string) ($a['nombre_red'] ?? '');
     if ($nombre === '' && preg_match('/nombre de red\s+([A-Za-z0-9_-]+)/i', $msg, $m)) {
