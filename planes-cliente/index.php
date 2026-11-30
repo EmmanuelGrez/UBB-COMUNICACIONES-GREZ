@@ -511,13 +511,13 @@ function obtenerMapaEstadoPppoe(PDO $pdoJamileth): array
     return $mapa;
 }
 
-/** Ordena filas por número de servicio de mayor a menor; las que no tienen servicio van al final (por IP). */
-function ordenarPorServicioDesc(array &$filas, callable $servicioDe): void
+/** Ordena filas por número de servicio de menor a mayor; las que no tienen servicio van al final (por IP). */
+function ordenarPorServicio(array &$filas, callable $servicioDe): void
 {
     usort($filas, function ($a, $b) use ($servicioDe) {
-        $na = max(array_map('intval', explode(',', (string) $servicioDe($a))) ?: [0]);
-        $nb = max(array_map('intval', explode(',', (string) $servicioDe($b))) ?: [0]);
-        return ($nb <=> $na) ?: strnatcasecmp((string) ($a['ip'] ?? ''), (string) ($b['ip'] ?? ''));
+        $na = min(array_map('intval', explode(',', (string) $servicioDe($a))) ?: [0]) ?: PHP_INT_MAX;
+        $nb = min(array_map('intval', explode(',', (string) $servicioDe($b))) ?: [0]) ?: PHP_INT_MAX;
+        return ($na <=> $nb) ?: strnatcasecmp((string) ($a['ip'] ?? ''), (string) ($b['ip'] ?? ''));
     });
 }
 
