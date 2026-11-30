@@ -257,6 +257,7 @@ if ($pdoRd instanceof PDO) {
             $c['modem'] = ($asg && $asg['modem'] !== '') ? $asg['modem'] : (string) ($rel['hostname'] ?? '');
         }
         unset($c);
+        ordenarPorServicioDesc($clientesRd, fn ($c) => $c['servicio'] ?? '');   // servicios del mayor al menor
     } catch (Throwable $e) {
         error_log('UBB RADIUS DHCP: sin nombres de Jamileth: ' . $e->getMessage());
     }
@@ -495,6 +496,8 @@ if ($qRd !== '' && $pdoRd instanceof PDO) {
             error_log('UBB RADIUS DHCP: búsqueda general: ' . $e->getMessage());
             $avisoQ = 'No se pudo hacer la búsqueda general.';
         }
+        ordenarPorServicioDesc($resultadosQ, fn ($r) => $r['servicio'] ?? '');
+        ordenarPorServicioDesc($resultadosPpQ, fn ($r) => $r['servicio'] ?? '');
     }
 }
 
