@@ -1675,9 +1675,13 @@ function obtenerTablero(array $dbConfig): array
         }
         arsort($t['vlans']);
         $t['dhcp'] = array_sum($t['vlans']);
-        // Últimos movimientos
-        $t['movimientos'] = $r->query("SELECT fecha, mac, ip, accion, origen FROM ubb_bitacora ORDER BY id DESC LIMIT 6")->fetchAll(PDO::FETCH_ASSOC);
         $t['ok'] = true;
+        // Últimos movimientos (si la bitácora falla, el resto del tablero sigue)
+        try {
+            $t['movimientos'] = $r->query("SELECT fecha, mac, ip, accion, origen FROM ubb_bitacora ORDER BY id DESC LIMIT 6")->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Throwable $e) {
+            error_log('UBB inicio: sin bitácora: ' . $e->getMessage());
+        }
         // Sin relación en la plataforma de servicios
         try {
             $plat = obtenerPDOJamileth();
