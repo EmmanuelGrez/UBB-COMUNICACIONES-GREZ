@@ -90,7 +90,12 @@ function avInventario(string $mac): array
                 'nombre_red' => (string) ($eq['nombre_red'] ?? ''),
                 'estado_inventario' => (string) ($eq['estado_inventario'] ?? ''),
                 'asignado' => (bool) ($r['datos']['asignado'] ?? false),
-                'servicio' => is_array($serv) ? (string) ($serv['id_servicio'] ?? $serv['codigo'] ?? json_encode($serv)) : (string) ($serv ?? ''),
+                'servicio' => is_array($serv)
+                    ? trim(implode(' · ', array_filter([
+                        (string) ($serv['codigo_servicio'] ?? $serv['codigo'] ?? $serv['id_servicio'] ?? ''),
+                        (string) ($serv['cliente'] ?? ''),
+                    ])))
+                    : (string) ($serv ?? ''),
             ];
         }
         // Respondió "no está registrada" (ok=false con mensaje) vs. no respondió (sin datos).
