@@ -124,6 +124,33 @@ function avConexiones(array $dbConfig): array
     return [$jam, $radius];
 }
 
+/** ¿El equipo del aviso ya está dado de alta en RADIUS? PPPoE por nombre; DHCP por MAC (±1, ±7 TPX). Devuelve qué encontró o null. */
+function avYaEnRadius(?PDO $radius, string $nombre, string $mac): ?string
+{
+    if (!$radius) {
+        return null;
+    }
+    if ($nombre !== '') {
+        $st = $radius->prepare("SELECT username FROM radcheck WHERE LOWER(username) = ? AND attribute = 'Cleartext-Password' LIMIT 1");
+        $st->execute([strtolower($nombre)]);
+        if (($u = $st->fetchColumn()) !== false) {
+            return (string) $u;
+        }
+    }
+    $hex = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', $mac));
+    if (strlen($hex) === 12) {
+        $st = $radius->prepare("SELECT username FROM radcheck WHERE username = ? AND attribute = 'Auth-Type' LIMIT 1");
+        foreach ([0, 1, -1, 7, -7] as $d) {
+            $m = implode(':', str_split(str_pad(strtoupper(dechex(hexdec($hex) + $d)), 12, '0', STR_PAD_LEFT), 2));
+            $st->execute([$m]);
+            if (($u = $st->fetchColumn()) !== false) {
+                return (string) $u;
+            }
+        }
+    }
+    return null;
+}
+
 /** Busca un aviso pendiente por id en la plataforma (no se confía en lo que manda el navegador). */
 function avAvisoPorId(int $id): ?array
 {
@@ -202,6 +229,24 @@ if (array_filter($avisos, fn ($a) => ($a['tipo'] ?? '') === AV_TIPO_CAMBIO)) {
     }
 }
 
+// Asignados que ya se dieron de alta en RADIUS: el botón cambia a "Listo".
+$listoAv = [];
+if (array_filter($avisos, fn ($a) => ($a['tipo'] ?? '') === 'EQUIPO_ASIGNADO')) {
+    if (!isset($radiusAv)) {
+        [$jamAv, $radiusAv] = avConexiones($dbConfig);
+    }
+    foreach ($avisos as $a) {
+        if (($a['tipo'] ?? '') === 'EQUIPO_ASIGNADO') {
+            $d = avDatosEquipo($a);
+            try {
+                $listoAv[(int) ($a['id'] ?? 0)] = avYaEnRadius($radiusAv, $d['nombre'], $d['mac']);
+            } catch (Throwable $e) {
+                error_log('UBB avisos: no se pudo revisar el alta: ' . $e->getMessage());
+            }
+        }
+    }
+}
+
 require_once __DIR__ . '/layout-portal.php';
 portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró de un servicio. Da de alta en RADIUS solo MACs que estén aquí.', 'avisos');
 ?>
@@ -248,7 +293,9 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
                         <td data-t="Equipo" class="mono"><?= escapar($eq['nombre'] ?: '—') ?><br><small><?= escapar($eq['mac'] ?: '—') ?></small></td>
                     <?php endif; ?>
                     <td><div class="acciones">
-                        <?php if ($asignado && $eq['mac'] !== ''): ?>
+                        <?php if ($asignado && !empty($listoAv[(int) ($a['id'] ?? 0)])): ?>
+                            <a class="boton b-listo" href="?modulo=radius-dhcp&<?= escapar(http_build_query(['q' => $listoAv[(int) ($a['id'] ?? 0)]])) ?>" title="Ya está dado de alta en RADIUS como <?= escapar($listoAv[(int) ($a['id'] ?? 0)]) ?>">Listo →</a>
+                        <?php elseif ($asignado && $eq['mac'] !== ''): ?>
                             <a class="boton b-alta" href="?modulo=radius-pppoe&<?= escapar(http_build_query(['alta_modem' => $eq['nombre'] !== '' ? $eq['nombre'] : $eq['mac']])) ?>#pp-alta">Dar de alta PPPoE</a>
                         <?php elseif ($bloqueado): ?>
                             <form method="post" action="?modulo=avisos" style="display:inline"
@@ -280,5 +327,5 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
         </div>
     </section>
 
-    <style>a.boton.b-alta{display:inline-block;padding:8px 14px;border-radius:9px;font-weight:600;font-size:13px;text-decoration:none;margin-right:6px}</style>
+    <style>a.boton.b-listo{display:inline-block;padding:8px 14px;border-radius:9px;font-weight:600;font-size:13px;text-decoration:none;margin-right:6px;background:#1f8a57;color:#fff}[data-tema="oscuro"] a.boton.b-listo{background:#86EFAC;color:#0F2A19}a.boton.b-alta{display:inline-block;padding:8px 14px;border-radius:9px;font-weight:600;font-size:13px;text-decoration:none;margin-right:6px}</style>
 <?php portalFin(); ?>
