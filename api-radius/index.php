@@ -668,6 +668,12 @@ try {
         'plan' => $antes['plan'],
     ];
 
+    // Lo que se cortó a mano desde el panel (p. ej. equipos pendientes de asignar) solo se reactiva desde el panel,
+    // después de revisar a quién pertenece el módem. Pagos sí reactiva lo que cortó Pagos o UISP.
+    if ($accion === 'reactivar' && $antes['estado'] === 'SUSPENDIDO' && strtoupper((string) ($antes['suspendido_por'] ?? 'PANEL')) === 'PANEL') {
+        throw new ApiError(409, 'NO_APLICADO', 'Este servicio se suspendió desde el panel; se reactiva desde el panel después de revisar el módem. No se cambió nada.');
+    }
+
     if ($antes['estado'] === $quiere) {
         $respuesta = ['resultado' => 'SIN_CAMBIOS', 'estado_actual' => $antes['estado']] + $base
             + ['mensaje' => 'El servicio ya estaba ' . strtolower($quiere) . '; no se cambió nada.'];
