@@ -474,6 +474,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['
     exit;
 }
 
+/* Buscador del alta: trae módem y MAC del inventario de la plataforma. Solo lee. */
+if (isset($_GET['buscar_modem'])) {
+    avResponderBusquedaModem((string) $_GET['buscar_modem']);
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'alta_pppoe') {
     try {
         if (!hash_equals($csrfPp, (string) ($_POST['csrf_radius_pppoe'] ?? ''))) {
@@ -483,6 +488,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'alta_
             throw new RuntimeException('Sin conexión con el router o con RADIUS: no se puede revisar que el usuario y la IP estén libres.');
         }
         $usuario = ppUsuarioDesdeMac((string) ($_POST['modelo'] ?? ''), (string) ($_POST['mac'] ?? ''));
+        $nombreInv = trim((string) ($_POST['nombre_inv'] ?? ''));
+        if ($nombreInv !== '') {
+            // Viene del inventario: el usuario es el nombre del módem en la plataforma (se vuelve a revisar aquí).
+            $inv = avBuscarModem($nombreInv);
+            $macPost = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', (string) ($_POST['mac'] ?? '')));
+            if (!$inv['ok'] || strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', $inv['mac'])) !== $macPost) {
+                throw new RuntimeException('El módem del inventario cambió o no coincide. Vuelve a buscarlo. No se dio de alta.');
+            }
+            $usuario = $inv['nombre'];
+        }
         if ($usuario === null) {
             throw new RuntimeException('Elige el modelo del módem y escribe su MAC LAN completa (12 caracteres, ej. 98:25:4A:EF:AA:8F).');
         }
@@ -614,20 +629,29 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
               data-verbo="Dar de alta">
             <input type="hidden" name="csrf_radius_pppoe" value="<?= escapar($csrfPp) ?>">
             <input type="hidden" name="accion" value="alta_pppoe">
+            <div class="buscador-modem" style="grid-column:1/-1">
+                <label for="pp-modem">Módem (nombre o número de servicio de UISP)</label>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <input id="pp-modem" placeholder="UBB-TP5E6C8A  o  123" autocomplete="off" style="flex:1;min-width:200px">
+                    <button type="button" id="pp-buscar-modem" class="b-plan">Buscar en inventario</button>
+                </div>
+                <small class="campo-msg" id="pp-modem-msg" aria-live="polite">Modelo, MAC y usuario se toman del inventario de la plataforma.</small>
+                <input type="hidden" name="nombre_inv" id="pp-nombre-inv" value="">
+            </div>
             <div>
                 <label for="pp-modelo">Modelo del módem</label>
-                <select id="pp-modelo" name="modelo" required>
+                <select id="pp-modelo" name="modelo">
                     <option value="">Elige…</option>
                     <?php foreach (PP_MODELOS as $m): ?><option value="<?= escapar($m) ?>" <?= $m === $altaModeloPp ? 'selected' : '' ?>><?= escapar($m) ?></option><?php endforeach; ?>
                 </select>
             </div>
             <div>
-                <label for="pp-mac">MAC LAN del módem</label>
-                <input id="pp-mac" name="mac" class="mono" value="<?= escapar($altaMacPp) ?>" placeholder="98:25:4A:EF:AA:8F" required autocomplete="off" aria-describedby="pp-mac-msg">
+                <label for="pp-mac">MAC del módem (del inventario)</label>
+                <input id="pp-mac" name="mac" class="mono" value="<?= escapar($altaMacPp) ?>" placeholder="se llena al buscar" required readonly autocomplete="off" aria-describedby="pp-mac-msg">
                 <small class="campo-msg" id="pp-mac-msg" aria-live="polite"></small>
             </div>
             <div>
-                <label for="pp-usuario">Usuario (se arma solo)</label>
+                <label for="pp-usuario">Usuario (nombre del módem)</label>
                 <input id="pp-usuario" class="mono" readonly tabindex="-1" placeholder="UBB-TP5E5DC8" aria-describedby="pp-usuario-msg">
                 <small class="campo-msg" id="pp-usuario-msg" aria-live="polite"></small>
             </div>
@@ -822,9 +846,11 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
         if (h.length !== 12) return 'La MAC debe tener 12 caracteres (ej. 98:25:4A:EF:AA:8F). Van ' + h.length + '.';
         return null;
     }
+    var nombreInv = document.getElementById('pp-nombre-inv');
     function revisarUsuario() {
         var h = hexMac();
-        u.value = (modelo.value && h.length === 12) ? 'UBB-' + modelo.value + h.slice(-5) : '';
+        u.value = nombreInv && nombreInv.value ? nombreInv.value
+            : ((modelo.value && h.length === 12) ? 'UBB-' + modelo.value + h.slice(-5) : '');
         if (u.value === '') return modelo.value ? '' : (h.length === 12 ? 'Elige el modelo del módem.' : '');
         if (usuarios[u.value.toLowerCase()]) return 'Ese usuario ya existe (en el router o en RADIUS).';
         return null;
@@ -860,6 +886,40 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
     mac.addEventListener('input', revisar);
     ip.addEventListener('input', revisar);
     revisar();
+    /* Buscar en el inventario de la plataforma: llena modelo, MAC y usuario. */
+    var campoModem = document.getElementById('pp-modem'), botonModem = document.getElementById('pp-buscar-modem'),
+        msgModem = document.getElementById('pp-modem-msg');
+    function limpiarInv() { nombreInv.value = ''; mac.value = ''; revisar(); }
+    function buscarModem() {
+        var q = campoModem.value.trim();
+        limpiarInv();
+        if (q === '') { msgModem.className = 'campo-msg mal'; msgModem.textContent = 'Escribe el nombre del módem o el número de servicio de UISP.'; return; }
+        msgModem.className = 'campo-msg'; msgModem.textContent = 'Buscando en el inventario…';
+        botonModem.disabled = true;
+        var url = new URL(window.location.href);
+        url.searchParams.set('buscar_modem', q);
+        fetch(url.toString(), {credentials: 'same-origin', headers: {'Accept': 'application/json'}})
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (!d.ok) { msgModem.className = 'campo-msg mal'; msgModem.textContent = d.mensaje || 'No se encontró.'; return; }
+                if (!d.nombre) { msgModem.className = 'campo-msg mal'; msgModem.textContent = 'Ese equipo no tiene nombre en el inventario; pídele a Jamileth que lo registre.'; return; }
+                nombreInv.value = d.nombre;
+                mac.value = d.mac;
+                if (d.modelo) modelo.value = d.modelo;
+                revisar();
+                msgModem.className = 'campo-msg bien';
+                msgModem.textContent = '✓ ' + d.nombre + ' → MAC ' + d.mac
+                    + (d.cliente ? ' · ' + d.cliente : '') + (d.servicio_uisp ? ' · servicio UISP ' + d.servicio_uisp : '')
+                    + (d.estado ? ' · ' + d.estado : '');
+            })
+            .catch(function () { msgModem.className = 'campo-msg mal'; msgModem.textContent = 'No se pudo consultar el inventario. Intenta de nuevo.'; })
+            .then(function () { botonModem.disabled = false; });
+    }
+    if (campoModem && botonModem) {
+        botonModem.addEventListener('click', buscarModem);
+        campoModem.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); buscarModem(); } });
+        campoModem.addEventListener('input', limpiarInv);
+    }
 })();
 (function () {
     var filas = Array.prototype.slice.call(document.querySelectorAll('#filas tr[data-buscar]'));

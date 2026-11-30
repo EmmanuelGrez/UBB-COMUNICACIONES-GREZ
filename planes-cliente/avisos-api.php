@@ -95,6 +95,98 @@ function avInventario(string $mac): array
     return ['estado' => 'NO_REGISTRADA', 'mensaje' => 'La MAC no está registrada en el inventario de la plataforma.'];
 }
 
+/**
+ * Busca un módem en el inventario de la plataforma para dar de alta sin escribir la MAC a mano.
+ * Acepta: nombre del módem (UBB-TP5E6C8A, columna equipos.uisp_nombre), número de servicio de UISP
+ * (API /equipos.php?servicio=), o una MAC. La MAC del inventario es la que ve el router (no la etiqueta).
+ * Devuelve ['ok' => bool, 'mensaje', 'mac', 'nombre', 'modelo', 'cliente', 'servicio_uisp', 'estado', 'fuente'].
+ */
+function avBuscarModem(string $entrada): array
+{
+    $e = trim($entrada);
+    $res = ['ok' => false, 'mensaje' => '', 'mac' => '', 'nombre' => '', 'modelo' => '', 'cliente' => '',
+        'servicio_uisp' => '', 'estado' => '', 'fuente' => ''];
+    $modeloDe = function (string $n): string {
+        return (preg_match('/^UBB[-_]([A-Z0-9]{3})/i', $n, $m) && in_array(strtoupper($m[1]), AV_MODELOS, true)) ? strtoupper($m[1]) : '';
+    };
+    if ($e === '') {
+        return ['mensaje' => 'Escribe el nombre del módem (ej. UBB-TP5E6C8A) o el número de servicio de UISP.'] + $res;
+    }
+    $hex = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', $e));
+    if (preg_match('/^([0-9A-F]{2}[:-]?){5}[0-9A-F]{2}$/i', $e) && strlen($hex) === 12) {
+        $mac = implode(':', str_split($hex, 2));
+        $inv = avInventario($mac);
+        if ($inv['estado'] !== 'EN_INVENTARIO') {
+            return ['mensaje' => "La MAC $mac no está en el inventario de la plataforma." . ($inv['estado'] === 'SIN_RESPUESTA' ? ' (' . $inv['mensaje'] . ')' : '')] + $res;
+        }
+        return ['ok' => true, 'mac' => $inv['mac'], 'nombre' => $inv['nombre_red'], 'modelo' => $modeloDe($inv['nombre_red']),
+            'servicio_uisp' => $inv['servicio'], 'estado' => $inv['estado_inventario'], 'fuente' => 'MAC'] + $res;
+    }
+    if (ctype_digit($e)) {
+        $r = avApi('GET', '/equipos.php?servicio=' . rawurlencode($e), 6);
+        if (!$r['ok']) {
+            return ['mensaje' => "Servicio de UISP $e: " . $r['error']] + $res;
+        }
+        $modems = array_values(array_filter((array) ($r['datos']['equipos'] ?? []), function ($q) {
+            return stripos((string) ($q['articulo'] ?? ''), 'dem') !== false || preg_match('/^UBB[-_]/i', (string) ($q['nombre_red'] ?? ''));
+        }));
+        $cliente = (string) ($r['datos']['servicio']['cliente'] ?? '');
+        if (count($modems) === 0) {
+            return ['mensaje' => "El servicio de UISP $e ($cliente) no tiene módem asignado en la plataforma. Pídele a Jamileth que se lo asigne."] + $res;
+        }
+        if (count($modems) > 1) {
+            return ['mensaje' => "El servicio de UISP $e ($cliente) tiene varios módems: "
+                . implode(', ', array_map(fn ($q) => ($q['nombre_red'] ?? '?') . ' ' . ($q['mac'] ?? ''), $modems))
+                . '. Escribe el nombre del que vas a dar de alta.'] + $res;
+        }
+        $q = $modems[0];
+        $hexQ = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', (string) ($q['mac'] ?? '')));
+        if (strlen($hexQ) !== 12) {
+            return ['mensaje' => 'El módem ' . ($q['nombre_red'] ?? '') . ' no tiene MAC en la plataforma. Pídele a Jamileth que la registre.'] + $res;
+        }
+        return ['ok' => true, 'mac' => implode(':', str_split($hexQ, 2)), 'nombre' => (string) ($q['nombre_red'] ?? ''),
+            'modelo' => $modeloDe((string) ($q['nombre_red'] ?? '')), 'cliente' => $cliente, 'servicio_uisp' => $e,
+            'estado' => (string) ($r['datos']['servicio']['estado'] ?? ''), 'fuente' => 'servicio de UISP'] + $res;
+    }
+    if (!preg_match('/^[A-Za-z0-9_-]{3,40}$/', $e)) {
+        return ['mensaje' => 'Nombre no válido. Escribe el nombre del módem (ej. UBB-TP5E6C8A) o el número de servicio de UISP.'] + $res;
+    }
+    if (!function_exists('obtenerPDOJamileth')) {
+        return ['mensaje' => 'No hay conexión con el inventario de la plataforma.'] + $res;
+    }
+    try {
+        $st = obtenerPDOJamileth()->prepare("SELECT uisp_nombre, mac, estado, ubicacion FROM equipos
+                                              WHERE UPPER(TRIM(uisp_nombre)) = UPPER(?) LIMIT 3");
+        $st->execute([$e]);
+        $filas = $st->fetchAll(PDO::FETCH_ASSOC);
+    } catch (Throwable $ex) {
+        error_log('UBB panel: inventario por nombre: ' . $ex->getMessage());
+        return ['mensaje' => 'No se pudo consultar el inventario de la plataforma. Intenta de nuevo.'] + $res;
+    }
+    if (!$filas) {
+        return ['mensaje' => "El módem $e no está en el inventario de la plataforma. Pídele a Jamileth que lo registre."] + $res;
+    }
+    if (count($filas) > 1) {
+        return ['mensaje' => "El nombre $e aparece " . count($filas) . ' veces en el inventario. Pídele a Jamileth que lo corrija.'] + $res;
+    }
+    $hexF = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', (string) $filas[0]['mac']));
+    if (strlen($hexF) !== 12) {
+        return ['mensaje' => "El módem $e está en el inventario pero sin MAC. Pídele a Jamileth que la registre."] + $res;
+    }
+    $nombre = trim((string) $filas[0]['uisp_nombre']);
+    return ['ok' => true, 'mac' => implode(':', str_split($hexF, 2)), 'nombre' => $nombre, 'modelo' => $modeloDe($nombre),
+        'estado' => (string) $filas[0]['estado'], 'fuente' => 'nombre'] + $res;
+}
+
+/** Respuesta JSON del buscador de módems del alta (pantallas DHCP y PPPoE). */
+function avResponderBusquedaModem(string $entrada): void
+{
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    echo json_encode(avBuscarModem($entrada), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
 /** Revisa el inventario antes de un alta. Lanza error si la MAC no está; devuelve una nota para el mensaje final. */
 function avExigirInventario(string $mac): string
 {
