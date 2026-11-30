@@ -70,7 +70,7 @@ try {
     $db->commit();
     rdBitacora($db, $mac, $ip, 'alta-sin-inventario', "VLAN $vlan, {$cfg['lista']}; falta registrarlo con la plataforma", 'PANEL');
     echo "Alta lista. Reinicia el módem o espera su renovación; debe tomar la IP $ip.\n"
-        . "Pendiente: que Jamileth registre el equipo en su inventario.\n";
+        . "Pendiente: registrar el equipo en la plataforma de servicios.\n";
 } catch (Throwable $e) {
     fwrite(STDERR, 'No se hizo: ' . $e->getMessage() . "\n");
     exit(1);

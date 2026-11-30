@@ -163,13 +163,13 @@ function obtenerPDOJamileth(): PDO
     $archivo = '/etc/ubb/jamileth.pass';
 
     if (!is_readable($archivo)) {
-        throw new RuntimeException('No se puede leer la credencial de Jamileth.');
+        throw new RuntimeException('No se puede leer la credencial de la plataforma de servicios.');
     }
 
     $pass = rtrim((string) file_get_contents($archivo), "\r\n");
 
     if ($pass === '') {
-        throw new RuntimeException('La credencial de Jamileth está vacía.');
+        throw new RuntimeException('La credencial de la plataforma de servicios está vacía.');
     }
 
     return new PDO(
@@ -1623,6 +1623,85 @@ if (false) { // "Actividad reciente" se reemplazó por los avisos flotantes en v
 }
 
 /** "hace 5 min", "hace 3 h", "24/11 18:07". */
+/**
+ * Datos del tablero de Inicio (solo lectura): RADIUS (cuentas, suspendidos, planes, VLAN),
+ * plataforma de servicios (sin relación) y bitácora. Cada parte falla sola sin tumbar la página.
+ */
+function obtenerTablero(array $dbConfig): array
+{
+    require_once __DIR__ . '/radius-dhcp-acciones.php';
+    $t = ['ok' => false, 'pppoe' => 0, 'susp_pppoe' => 0, 'susp_dhcp' => 0, 'dhcp' => 0, 'vlans' => [], 'planes' => [],
+        'sin_rel' => null, 'sin_rel_pppoe' => null, 'sin_rel_dhcp' => null, 'movimientos' => [], 'uisp_plan' => false, 'error' => ''];
+    try {
+        $cfg = $dbConfig;
+        $cfg['database'] = 'radius';
+        $r = obtenerPDO($cfg);
+        // PPPoE de FSL02 (red 10.2.x), sin cuentas de prueba
+        $pppoe = [];
+        foreach ($r->query("SELECT c.username, MAX(CASE WHEN p.attribute = 'Framed-IP-Address' THEN p.value END) ip,
+                                   MAX(CASE WHEN p.attribute = 'Mikrotik-Group' THEN p.value END) perfil
+                            FROM radcheck c LEFT JOIN radreply p ON p.username = c.username
+                            WHERE c.attribute = 'Cleartext-Password' AND c.username NOT LIKE 'PRUEBA-%'
+                            GROUP BY c.username") as $f) {
+            if (strpos((string) $f['ip'], '10.2.') === 0) {
+                $pppoe[strtolower($f['username'])] = $f;
+            }
+        }
+        $t['pppoe'] = count($pppoe);
+        foreach ($pppoe as $f) {
+            $plan = preg_match('/(\d+)\s*M/i', (string) $f['perfil'], $m) ? $m[1] . 'M' : 'Otro';
+            $t['planes'][$plan] = ($t['planes'][$plan] ?? 0) + 1;
+        }
+        uksort($t['planes'], fn ($a, $b) => ((int) $a ?: 999) <=> ((int) $b ?: 999));
+        // Suspendidos (lista de deudores)
+        foreach ($r->query("SELECT username FROM radreply WHERE attribute = 'Mikrotik-Address-List' AND value = 'CLIENTES-DEUDORES'") as $f) {
+            if (preg_match('/^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i', $f['username'])) {
+                $t['susp_dhcp']++;
+            } elseif (isset($pppoe[strtolower($f['username'])])) {
+                $t['susp_pppoe']++;
+            }
+        }
+        // DHCP por VLAN
+        $dhcpMacs = [];
+        foreach ($r->query("SELECT c.username, p.value ip FROM radcheck c JOIN radreply p ON p.username = c.username AND p.attribute = 'Framed-IP-Address'
+                            WHERE c.attribute = 'Auth-Type'") as $f) {
+            foreach (rdVlans() as $vlan => $v) {
+                if (strpos((string) $f['ip'], $v['prefijo']) === 0) {
+                    $t['vlans'][(string) $vlan] = ($t['vlans'][(string) $vlan] ?? 0) + 1;
+                    $dhcpMacs[strtoupper($f['username'])] = true;
+                    break;
+                }
+            }
+        }
+        arsort($t['vlans']);
+        $t['dhcp'] = array_sum($t['vlans']);
+        // Últimos movimientos
+        $t['movimientos'] = $r->query("SELECT fecha, mac, ip, accion, origen FROM ubb_bitacora ORDER BY id DESC LIMIT 6")->fetchAll(PDO::FETCH_ASSOC);
+        $t['ok'] = true;
+        // Sin relación en la plataforma de servicios
+        try {
+            $plat = obtenerPDOJamileth();
+            $relPp = obtenerServiciosPppoe($plat);
+            $t['sin_rel_pppoe'] = count(array_diff_key($pppoe, $relPp));
+            $macsRel = obtenerAsignacionesModems($plat)['mac'];
+            foreach (obtenerMapaIntegracionDhcp($plat) as $clave => $rel) {
+                if (($rel['nombre_cliente'] ?? '') !== '') {
+                    $macsRel[strtoupper((string) (explode('|', (string) $clave, 2)[1] ?? ''))] = true;
+                }
+            }
+            $t['sin_rel_dhcp'] = count(array_diff_key($dhcpMacs, $macsRel));
+            $t['sin_rel'] = $t['sin_rel_pppoe'] + $t['sin_rel_dhcp'];
+        } catch (Throwable $e) {
+            error_log('UBB inicio: sin datos de la plataforma: ' . $e->getMessage());
+        }
+    } catch (Throwable $e) {
+        error_log('UBB inicio: tablero sin RADIUS: ' . $e->getMessage());
+        $t['error'] = 'No se pudo leer RADIUS para el tablero.';
+    }
+    $t['uisp_plan'] = function_exists('uispCambioPlanActivo') && uispCambioPlanActivo();
+    return $t;
+}
+
 function haceCuanto(string $fecha): string
 {
     $t = strtotime($fecha);
@@ -2164,7 +2243,7 @@ body:not([data-modulo="inicio"]) .pppoe-mini-resumen{display:none!important}
             <p class="page-eyebrow">Administración WISP · UBB Comunicaciones</p>
 <?php
     $paginas = [
-        'inicio' => ['Inicio', 'Resumen de cuentas PPPoE y su relación con la base de clientes.'],
+        'inicio' => ['Estado de la red', 'Resumen de clientes, conexiones y movimientos de hoy.'],
         'catalogo' => ['Catálogo comercial', 'Planes vigentes y sus velocidades.'],
         'perfiles' => ['Perfiles MikroTik', 'Cuántas cuentas usa cada perfil del router.'],
         'historial' => ['Gestión de cambios', 'Solicitudes de cambio de plan, quién las pidió y cómo terminaron.'],
@@ -2179,11 +2258,6 @@ body:not([data-modulo="inicio"]) .pppoe-mini-resumen{display:none!important}
     ?>
     <h1 class="titulo-pagina"><?= escapar($tituloPagina) ?></h1>
     <p class="sub"><?= escapar($subPagina) ?></p>
-    <div class="aviso" id="inicio">
-        <strong>Integración por servicio:</strong>
-        esta pantalla utiliza <code>id_servicio</code> para relacionar la información de clientes y catálogo.
-        Funciona en modo consulta: no escribe en inventario, no modifica la base de Jamileth ni aplica cambios en MikroTik o RADIUS.
-    </div>
     <?php if ($fallas !== []): ?>
         <div class="aviso error" role="status">
             <strong>Sin conexión con <?= escapar(count($fallas) > 1 ? implode(', ', array_slice($fallas, 0, -1)) . ' y ' . end($fallas) : $fallas[0]) ?>.</strong>
@@ -2194,76 +2268,144 @@ body:not([data-modulo="inicio"]) .pppoe-mini-resumen{display:none!important}
         </div>
     <?php endif; ?>
 
-    <section class="estadisticas">
+    <?php $tab = $moduloActual === 'inicio' ? obtenerTablero($dbConfig) : null; ?>
+    <?php if ($tab !== null): ?>
+    <?php
+        $pctLinea = $tab['pppoe'] > 0 ? min(100, (int) round($totalConectados * 100 / $tab['pppoe'])) : 0;
+        $maxVlan = max([1] + array_values($tab['vlans']));
+        $vlansTop = array_slice($tab['vlans'], 0, 6, true);
+        $vlansResto = array_slice($tab['vlans'], 6, null, true);
+        $claseAccion = function (string $a): string {
+            $a = strtolower($a);
+            if (strpos($a, 'suspend') !== false) return 'acc-suspender';
+            if (strpos($a, 'reactiv') !== false) return 'acc-reactivar';
+            if (strpos($a, 'plan') !== false) return 'acc-cambiar_plan';
+            return 'acc-alta';
+        };
+    ?>
+    <section id="inicio" class="tablero" aria-label="Tablero de la red">
+        <?php if ($tab['error'] !== ''): ?><div class="aviso error"><?= escapar($tab['error']) ?></div><?php endif; ?>
+        <div class="tb-kpis">
+            <a class="tb-card tb-kpi" href="?modulo=radius-pppoe" style="animation-delay:0s">
+                <span class="tb-label">Clientes PPPoE</span>
+                <b class="tb-num"><?= number_format($tab['pppoe']) ?></b>
+                <span class="tb-pie">Cuentas en RADIUS · router FSL02</span>
+            </a>
+            <a class="tb-card tb-kpi" href="?modulo=radius-pppoe" style="animation-delay:.05s">
+                <span class="tb-label">En línea ahora</span>
+                <b class="tb-num tb-verde"><?= number_format($totalConectados) ?></b>
+                <span class="tb-barra" aria-hidden="true"><span style="width:<?= $pctLinea ?>%"></span></span>
+                <span class="tb-pie"><?= $pctLinea ?>% de los PPPoE conectados</span>
+            </a>
+            <a class="tb-card tb-kpi" href="?modulo=bitacora" style="animation-delay:.1s">
+                <span class="tb-label">Suspendidos</span>
+                <b class="tb-num tb-rojo"><?= number_format($tab['susp_pppoe'] + $tab['susp_dhcp']) ?></b>
+                <span class="tb-pie"><?= (int) $tab['susp_pppoe'] ?> PPPoE · <?= (int) $tab['susp_dhcp'] ?> DHCP · ven la página de adeudo</span>
+            </a>
+            <a class="tb-card tb-kpi" href="?modulo=radius-pppoe" style="animation-delay:.15s">
+                <span class="tb-label">Sin cliente asignado</span>
+                <b class="tb-num tb-ambar"><?= $tab['sin_rel'] === null ? '—' : number_format($tab['sin_rel']) ?></b>
+                <span class="tb-pie"><?= $tab['sin_rel'] === null ? 'No se pudo consultar la plataforma de servicios' : (int) $tab['sin_rel_pppoe'] . ' PPPoE · ' . (int) $tab['sin_rel_dhcp'] . ' DHCP sin servicio en la plataforma' ?></span>
+            </a>
+        </div>
 
-        <article class="tarjeta-estadistica">
+        <div class="tb-fila">
+            <section class="tb-card tb-ancho" style="animation-delay:.2s">
+                <div class="tb-cab"><h2>Clientes DHCP por VLAN</h2><span class="tb-pie"><?= number_format($tab['dhcp']) ?> equipos</span></div>
+                <div class="tb-vlans">
+                    <?php foreach ($vlansTop as $vlan => $n): ?>
+                        <a class="tb-vlan" href="?modulo=radius-dhcp&vlan=<?= escapar(rawurlencode((string) $vlan)) ?>">
+                            <span>VLAN <?= escapar((string) $vlan) ?></span>
+                            <span class="tb-barra"><span style="width:<?= max(2, (int) round($n * 100 / $maxVlan)) ?>%"></span></span>
+                            <b><?= (int) $n ?></b>
+                        </a>
+                    <?php endforeach; ?>
+                    <?php if ($vlansResto !== []): ?>
+                        <div class="tb-vlan tb-tenue"><span>Otras <?= count($vlansResto) ?></span>
+                            <span class="tb-barra"><span style="width:<?= max(2, (int) round(array_sum($vlansResto) * 100 / $maxVlan)) ?>%"></span></span>
+                            <b><?= (int) array_sum($vlansResto) ?></b></div>
+                    <?php endif; ?>
+                </div>
+            </section>
+            <section class="tb-card" style="animation-delay:.25s">
+                <div class="tb-cab"><h2>PPPoE por plan</h2></div>
+                <div class="tb-planes">
+                    <?php foreach ($tab['planes'] as $plan => $n): ?>
+                        <div class="tb-plan"><span><?= escapar((string) $plan) ?></span><b><?= (int) $n ?></b></div>
+                    <?php endforeach; ?>
+                </div>
+                <div class="tb-nota">
+                    <strong>Cambio de plan también en UISP: <?= $tab['uisp_plan'] ? 'activado' : 'apagado' ?></strong>
+                    <span><?= $tab['uisp_plan'] ? 'Si UISP no responde, el panel avisa en rojo para hacerlo a mano.' : 'Los cambios de plan solo se hacen en RADIUS.' ?></span>
+                </div>
+            </section>
+        </div>
 
-            <div class="estadistica-etiqueta">Cuentas PPPoE</div>
-
-            <div class="estadistica-numero"><?= $totalClientes ?></div>
-
-            <div class="estadistica-descripcion">Registradas en MikroTik</div>
-
-        </article>
-
-        <article class="tarjeta-estadistica">
-
-            <div class="estadistica-etiqueta">Conectados ahora</div>
-
-            <div class="estadistica-numero"><?= $totalConectados ?></div>
-
-            <div class="estadistica-descripcion">Sesiones PPP activas en MikroTik</div>
-
-        </article>
-
-        <article class="tarjeta-estadistica">
-
-            <div class="estadistica-etiqueta">Habilitadas</div>
-
-            <div class="estadistica-numero"><?= $clientesHabilitados ?></div>
-
-            <div class="estadistica-descripcion">Cuentas habilitadas</div>
-
-        </article>
-
-        <article class="tarjeta-estadistica">
-
-            <div class="estadistica-etiqueta">Deshabilitadas</div>
-
-            <div class="estadistica-numero"><?= $clientesDeshabilitados ?></div>
-
-            <div class="estadistica-descripcion">Cuentas deshabilitadas</div>
-
-        </article>
-
-        <article class="tarjeta-estadistica">
-
-            <div class="estadistica-etiqueta">Relacionados en Jamileth</div>
-
-            <div class="estadistica-numero"><?= $clientesRelacionados ?></div>
-
-            <div class="estadistica-descripcion">PPPoE con cliente y servicio válidos</div>
-
-        </article>
-
-        <article class="tarjeta-estadistica tarjeta-pendiente">
-
-            <div class="estadistica-etiqueta">Pendientes en Jamileth</div>
-
-            <div class="estadistica-numero"><?= $clientesPppoePendientes ?></div>
-
-            <div class="estadistica-descripcion">Sin id_cliente e id_servicio</div>
-
-        </article>
-
+        <section class="tb-card" style="animation-delay:.3s">
+            <div class="tb-cab"><h2>Últimos movimientos</h2>
+                <span>
+                    <?php if ($avisosPendientes !== null && $avisosPendientes > 0): ?><a class="tb-chip" href="?modulo=avisos"><?= (int) $avisosPendientes ?> aviso<?= $avisosPendientes === 1 ? '' : 's' ?> sin revisar</a><?php endif; ?>
+                    <a href="?modulo=bitacora">Abrir bitácora →</a>
+                </span>
+            </div>
+            <?php if ($tab['movimientos'] === []): ?>
+                <p class="tb-pie">Todavía no hay movimientos registrados.</p>
+            <?php else: ?>
+            <div class="tabla"><table>
+                <thead><tr><th>Cuándo</th><th>Equipo</th><th>Acción</th><th>Quién</th></tr></thead>
+                <tbody>
+                <?php foreach ($tab['movimientos'] as $mv): ?>
+                    <tr>
+                        <td data-t="Cuándo"><?= escapar(haceCuanto((string) $mv['fecha'])) ?></td>
+                        <td data-t="Equipo" class="mono"><?= escapar((string) ($mv['mac'] ?: $mv['ip'])) ?></td>
+                        <td data-t="Acción"><span class="pill <?= $claseAccion((string) $mv['accion']) ?>"><?= escapar(str_replace(['_', '-'], ' ', (string) $mv['accion'])) ?></span></td>
+                        <td data-t="Quién"><?= escapar((string) $mv['origen']) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table></div>
+            <?php endif; ?>
+        </section>
     </section>
-    <div class="pppoe-mini-resumen">
-        <span><strong><?= $clientesSinRegistroJamileth ?></strong> sin registro PPPoE en Jamileth</span>
-        <span><strong><?= $clientesRelacionadosHibridos ?></strong> relaciones DHCP_PPPOE</span>
-        <span><strong><?= $clientesDuplicadosMikrotik ?></strong> nombres duplicados en MikroTik</span>
-        <span><strong><?= $clientesRelacionAmbigua + $clientesRevisarRelacion ?></strong> relaciones para revisar</span>
-        <span><strong><?= $inventarioPppoeDisponible ? $clientesInventarioEnSecrets . ' / ' . $totalClientes : 'No verificado' ?></strong> en inventario.pppoe_secrets</span>
-    </div>
+    <style>
+    .tablero{display:flex;flex-direction:column;gap:16px;margin-bottom:24px}
+    .tb-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+    .tb-fila{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+    .tb-ancho{grid-column:span 2}
+    .tb-card{display:block;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px;color:inherit;text-decoration:none;min-width:0;
+        animation:tb-entra .35s ease-out both;transition:border-color .2s}
+    a.tb-card:hover{border-color:var(--lavender)}
+    .tb-label{display:block;font-size:13px;color:var(--muted)}
+    .tb-num{display:block;margin-top:8px;font-family:"Space Grotesk",Inter,sans-serif;font-size:36px;font-weight:600;line-height:1.1;font-variant-numeric:tabular-nums;color:var(--ink)}
+    .tb-verde{color:#1f8a57}.tb-rojo{color:#c0444d}.tb-ambar{color:#a5650a}
+    [data-tema="oscuro"] .tb-verde{color:#4ADE80}[data-tema="oscuro"] .tb-rojo{color:#FCA5A5}[data-tema="oscuro"] .tb-ambar{color:#FBBF77}
+    .tb-pie{display:block;margin-top:6px;font-size:13px;color:var(--muted)}
+    .tb-barra{display:block;height:8px;margin-top:12px;border-radius:99px;background:var(--line);overflow:hidden}
+    .tb-barra>span{display:block;height:100%;border-radius:99px;background:var(--plum-3);transform-origin:left;animation:tb-crece .6s ease-out both .15s}
+    .tb-kpi .tb-barra>span{background:#2fa36b}[data-tema="oscuro"] .tb-kpi .tb-barra>span{background:#4ADE80}
+    .tb-cab{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+    .tb-cab h2{margin:0;font-family:"Space Grotesk",Inter,sans-serif;font-size:18px;font-weight:600;color:var(--ink)}
+    .tb-cab span{display:flex;gap:12px;align-items:center;font-size:13px}
+    .tb-vlans{display:flex;flex-direction:column;gap:10px}
+    .tb-vlan{display:grid;grid-template-columns:100px 1fr 48px;align-items:center;gap:12px;color:inherit;text-decoration:none;border-radius:8px}
+    .tb-vlan .tb-barra{margin:0;height:10px}
+    .tb-vlan b{text-align:right;font-variant-numeric:tabular-nums}
+    a.tb-vlan:hover span:first-child{color:var(--plum-3)}
+    .tb-tenue .tb-barra>span{opacity:.6}
+    .tb-planes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .tb-plan{background:var(--surface-soft);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+    .tb-plan span{display:block;font-size:13px;color:var(--muted)}
+    .tb-plan b{font-family:"Space Grotesk",Inter,sans-serif;font-size:24px;font-weight:600}
+    .tb-nota{margin-top:14px;padding:12px 14px;border-radius:12px;background:var(--lavender-soft);border:1px solid var(--line)}
+    .tb-nota strong{display:block;font-size:13px}.tb-nota span{display:block;margin-top:4px;font-size:13px;color:var(--muted)}
+    .tb-chip{padding:3px 10px;border-radius:99px;background:var(--amber-soft);color:var(--amber);text-decoration:none;font-weight:600}
+    @keyframes tb-entra{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+    @keyframes tb-crece{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+    @media(prefers-reduced-motion:reduce){.tb-card,.tb-barra>span{animation:none}}
+    @media(max-width:1100px){.tb-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.tb-fila{grid-template-columns:1fr}.tb-ancho{grid-column:auto}}
+    @media(max-width:520px){.tb-kpis{grid-template-columns:1fr}.tb-num{font-size:30px}.tb-vlan{grid-template-columns:80px 1fr 40px}}
+    </style>
+    <?php endif; ?>
     <section class="panel catalogo-panel" id="catalogo">
         <div class="panel-cabecera">
             <div>
