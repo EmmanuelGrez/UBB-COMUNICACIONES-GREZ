@@ -632,8 +632,6 @@ require_once __DIR__ . '/layout-portal.php';
 portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_ROUTER . '): IP fija, plan, conexión y bloqueos.', 'radius-pppoe');
 ?>
 
-    <div class="fase"><b>Fase 1 · solo consulta.</b> Esta pantalla no cambia nada. Los botones se activan para cada cliente cuando esté migrado a RADIUS
-        (<?= $migradosPp ?> de <?= $totalPp ?> hoy; <?= $copiadosPp ?> ya tienen su copia en RADIUS). Para suspender o reactivar mientras tanto, usa UISP.</div>
 
     <?php if ($errorPp !== ''): ?><div class="error"><?= escapar($errorPp) ?></div><?php endif; ?>
     <?php if ($flashPpOk !== ''): ?><div class="ok"><?= escapar($flashPpOk) ?></div><?php endif; ?>
@@ -648,10 +646,6 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
     ?>
     <details class="caja plegable" id="pp-alta" <?= ($flashPpError !== '' || $soloRadiusPp !== [] || $altaMacPp !== '' || $altaModemPp !== '') ? 'open' : '' ?>>
         <summary>Dar de alta una cuenta PPPoE nueva en RADIUS</summary>
-        <p class="sub" style="margin:0 0 12px">Solo crea cuentas nuevas; no cambia ninguna existente. Revisa que el usuario no exista
-            en el router ni en RADIUS. Busca el módem en el inventario de la plataforma (nombre o servicio de UISP): el usuario es su nombre y la MAC se llena sola.
-            La IP sigue la regla de asignación: la que está justo debajo de la última dada (de arriba hacia abajo), y será siempre la misma.
-            Mientras RADIUS para PPPoE no esté encendido en el router, la cuenta queda lista pero no se usa.</p>
         <?php if (!$routerOkPp): ?>
             <div class="aviso">Sin conexión con el router: no se puede dar de alta ahora.</div>
         <?php elseif ($ipSugeridaPp === ''): ?>
@@ -670,7 +664,7 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
                     <input id="pp-modem" value="<?= escapar($altaModemPp ?? '') ?>" placeholder="UBB-TP5E6C8A  o  123" autocomplete="off" style="flex:1;min-width:200px">
                     <button type="button" id="pp-buscar-modem" class="b-plan">Buscar en inventario</button>
                 </div>
-                <small class="campo-msg" id="pp-modem-msg" aria-live="polite">Modelo, MAC y usuario se toman del inventario de la plataforma.</small>
+                <small class="campo-msg" id="pp-modem-msg" aria-live="polite"></small>
                 <input type="hidden" name="nombre_inv" id="pp-nombre-inv" value="">
             </div>
             <div>
@@ -693,7 +687,7 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
             <div>
                 <label for="pp-pass">Contraseña PPPoE</label>
                 <input id="pp-pass" name="pass" placeholder="vacía = la del WiFi de la plataforma" autocomplete="new-password" aria-describedby="pp-pass-msg">
-                <small class="campo-msg" id="pp-pass-msg">Déjala vacía: se usa la contraseña WiFi que registró la plataforma (es la misma). Si el módem no la tiene, se genera una y se muestra una sola vez.</small>
+                <small class="campo-msg" id="pp-pass-msg"></small>
             </div>
             <div>
                 <label for="pp-perfil">Perfil</label>
@@ -750,8 +744,6 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
     <?php if ($colasOkPp): ?>
         <?php if ($sinColaPp > 0): ?>
             <div class="error">Hay <?= $sinColaPp ?> cliente(s) en línea sin cola de velocidad. Filtra por "En línea sin cola" para verlos.</div>
-        <?php else: ?>
-            <div class="ok">Revisión: <?= $enLineaPp ?> en línea y <?= $colasDinPp ?> colas dinámicas. Cada cliente conectado tiene su cola de velocidad.</div>
         <?php endif; ?>
     <?php endif; ?>
 

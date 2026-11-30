@@ -213,8 +213,6 @@ portalInicio('Bitácora', 'Todo lo que se ha cambiado a los clientes (panel, UBB
         <?php endif; ?>
     </section>
 
-    <p class="nota">Origen PANEL: cambios hechos desde este panel. PAGOS: desde UBB Pagos por la API. UISP: suspensiones o reactivaciones que vinieron de UISP.
-        Las acciones "suspender uisp" y "reactivar uisp" son los avisos que el panel o la API mandaron a UISP.</p>
 
     <style>
         .tabs-bt{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}

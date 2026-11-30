@@ -588,9 +588,6 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
     <?php endif; ?>
 
     <?php if ($errorPlanesRd !== ''): ?><div class="aviso"><?= escapar($errorPlanesRd) ?></div><?php endif; ?>
-    <p class="sub">Planes con velocidad configurada en el router para esta VLAN:
-        <b><?= $planesRd !== [] ? escapar(implode(', ', array_map(fn ($x) => strtok($x, '_'), $planesRd))) : 'ninguno detectado' ?></b>.
-        Solo esos se pueden asignar.</p>
 
     <section class="resumen">
         <div class="tarjeta"><b><?= $totalRd ?></b><span>clientes en esta VLAN</span></div>
@@ -714,9 +711,6 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
         <?php if ($errorFijasRd !== ''): ?>
             <p class="tenue"><?= escapar($errorFijasRd) ?></p>
         <?php else: ?>
-            <p class="sub" style="margin:0 0 12px">Estos equipos tienen IP fija hecha a mano en el router: tienen internet, pero no pasan por RADIUS,
-                así que el panel y UISP no pueden suspenderlos. «Pasar a RADIUS» los da de alta con su misma IP y plan y quita la concesión fija.
-                <?php if ($fijasListasRd > 0): ?>Pide confirmación y la clave de acciones.<?php endif; ?></p>
             <?php if (!$claveListaRd): ?>
                 <div class="aviso">Falta configurar la clave de acciones en el servidor; mientras tanto el botón no está disponible.</div>
             <?php endif; ?>
@@ -771,7 +765,7 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
                     <input id="rd-modem" placeholder="UBB-TP5E6C8A  o  123" autocomplete="off" style="flex:1;min-width:200px">
                     <button type="button" id="rd-buscar-modem" class="b-plan">Buscar en inventario</button>
                 </div>
-                <small class="campo-msg" id="rd-modem-msg" aria-live="polite">La MAC se toma del inventario de la plataforma.</small>
+                <small class="campo-msg" id="rd-modem-msg" aria-live="polite"></small>
             </div>
             <div>
                 <label for="mac">MAC del equipo (del inventario)</label>
@@ -783,7 +777,6 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
             </div>
             <button class="b-alta" type="submit">Dar de alta</button>
         </form>
-        <p class="sub" style="margin:10px 0 0">Se sugiere la siguiente IP libre. Plan asignado: <b><?= escapar($cfgRd['lista']) ?></b>.</p>
     </details>
 
     <details class="caja plegable">
@@ -810,7 +803,6 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
         <?php endif; ?>
     </details>
 
-    <p class="nota">Lo que suspende UISP se reactiva en UISP: el panel lo refleja solo en unos minutos. Este portal todavía no tiene usuarios individuales.</p>
     <div id="hay-cambios" class="aviso" style="display:none;position:fixed;bottom:16px;left:50%;transform:translateX(-50%);box-shadow:0 4px 16px rgba(0,0,0,.15);z-index:9">
         Hubo cambios (por ejemplo, una suspensión desde UISP). <a href="?modulo=radius-dhcp&vlan=<?= rawurlencode($vlanRd) ?>">Actualizar ahora</a>
     </div>
