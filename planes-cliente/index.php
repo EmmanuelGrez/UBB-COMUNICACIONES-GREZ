@@ -511,6 +511,16 @@ function obtenerMapaEstadoPppoe(PDO $pdoJamileth): array
     return $mapa;
 }
 
+/** Ordena filas por número de servicio de mayor a menor; las que no tienen servicio van al final (por IP). */
+function ordenarPorServicioDesc(array &$filas, callable $servicioDe): void
+{
+    usort($filas, function ($a, $b) use ($servicioDe) {
+        $na = max(array_map('intval', explode(',', (string) $servicioDe($a))) ?: [0]);
+        $nb = max(array_map('intval', explode(',', (string) $servicioDe($b))) ?: [0]);
+        return ($nb <=> $na) ?: strnatcasecmp((string) ($a['ip'] ?? ''), (string) ($b['ip'] ?? ''));
+    });
+}
+
 /**
  * Asignaciones vigentes del inventario de la plataforma (lo que Jamileth asigna a mano): módem -> servicio y cliente.
  * Es la fuente principal; integracion_winbox queda de respaldo. Solo lectura.

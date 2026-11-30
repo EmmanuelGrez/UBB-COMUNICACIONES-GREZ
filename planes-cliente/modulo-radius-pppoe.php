@@ -597,6 +597,8 @@ if ($pdoPp instanceof PDO) {
         error_log('UBB RADIUS PPPoE: sin suspensiones: ' . $e->getMessage());
     }
 }
+// Servicios del mayor al menor (los que no tienen servicio, al final por IP).
+ordenarPorServicioDesc($clientesPp, fn ($c) => $serviciosPp[strtolower($c['usuario'])]['servicio'] ?? '');
 foreach ($clientesPp as &$c) {
     // Migrado = su cuenta local está desactivada y existe en RADIUS: ahora entra por RADIUS.
     $c['migrado'] = $c['desactivado'] && $c['radius'];
