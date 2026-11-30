@@ -61,7 +61,27 @@ if ($equipo !== null) {
         WHERE UPPER(w.pppoe_name) = UPPER(?) OR UPPER(w.hostname) = UPPER(?) OR UPPER(w.mac) = UPPER(?) ORDER BY w.id_servicio");
     $st->execute([$equipo, $equipo, $equipo]);
     echo "Equipo $equipo en la plataforma:\n";
-    foreach ($st->fetchAll() as $f) { echo "  servicio {$f['id_servicio']}\n"; rsMostrar($jam, $radius, [$f]); }
+    // 1) Asignación del inventario (lo que se asigna a mano; es lo que usa el panel)
+    $hex = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', $equipo));
+    $st2 = $jam->prepare("SELECT a.id_servicio, a.fecha_retiro, e.uisp_nombre, e.mac,
+                                 CONCAT_WS(' ', c.nombre, c.apellido_paterno, c.apellido_materno) AS cliente
+                          FROM asignaciones_equipo a JOIN equipos e ON e.id_equipo = a.id_equipo
+                          LEFT JOIN servicios s ON s.id_servicio = a.id_servicio LEFT JOIN clientes c ON c.id_cliente = s.id_cliente
+                          WHERE UPPER(TRIM(e.uisp_nombre)) = UPPER(?) OR (? <> '' AND UPPER(REPLACE(REPLACE(e.mac, ':', ''), '-', '')) = ?)
+                          ORDER BY a.fecha_retiro IS NULL DESC, a.id_servicio");
+    $st2->execute([$equipo, strlen($hex) === 12 ? $hex : '', $hex]);
+    $asig = $st2->fetchAll();
+    echo "  Asignación del inventario:\n";
+    if (!$asig) echo "    (sin asignación)\n";
+    foreach ($asig as $f) {
+        echo '    ' . ($f['fecha_retiro'] === null ? 'VIGENTE ' : 'retirada') . "  servicio {$f['id_servicio']} · " . trim((string) $f['cliente'])
+            . ($f['fecha_retiro'] !== null ? " (retirado {$f['fecha_retiro']})" : '') . "\n";
+    }
+    // 2) integracion_winbox (tabla vieja, de respaldo)
+    echo "  integracion_winbox (respaldo):\n";
+    $filasW = $st->fetchAll();
+    if (!$filasW) echo "    (sin filas)\n";
+    foreach ($filasW as $f) { echo "  servicio {$f['id_servicio']}\n"; rsMostrar($jam, $radius, [$f]); }
     exit;
 }
 $ids = [];
