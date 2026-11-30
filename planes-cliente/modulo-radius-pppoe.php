@@ -506,6 +506,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'alta_
         $perfil = (string) ($_POST['perfil'] ?? '');
         $pass = trim((string) ($_POST['pass'] ?? ''));
         $generada = false;
+        $deWifi = false;
+        if ($pass === '') {
+            // Decisión del ingeniero: la contraseña PPPoE es la misma del WiFi que registró la plataforma.
+            try {
+                $wifi = avContrasenaWifi($nombreInv !== '' ? $nombreInv : (string) $usuario, (string) ($_POST['mac'] ?? ''));
+            } catch (Throwable $e) {
+                $wifi = null;
+                error_log('UBB RADIUS PPPoE: sin contraseña WiFi del inventario: ' . $e->getMessage());
+            }
+            if ($wifi !== null && $wifi !== '') {
+                $pass = $wifi;
+                $deWifi = true;
+            }
+        }
         if ($pass === '') {
             $pass = ppGenerarPass();
             $generada = true;
@@ -514,7 +528,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'alta_
             throw new RuntimeException('Usuario no válido: 3 a 64 caracteres, solo letras, números y . _ @ -');
         }
         if (!preg_match('/^[A-Za-z0-9._@#*+=!?-]{6,64}$/', $pass)) {
-            throw new RuntimeException('Contraseña no válida: 6 a 64 caracteres, sin espacios ni acentos.');
+            throw new RuntimeException($deWifi
+                ? 'La contraseña WiFi de la plataforma tiene espacios, acentos o caracteres que PPPoE no acepta. Escribe una en el campo Contraseña. No se dio de alta.'
+                : 'Contraseña no válida: 6 a 64 caracteres, sin espacios ni acentos.');
         }
         if (!in_array($perfil, $perfilesAltaPp, true)) {
             throw new RuntimeException('Elige un perfil de la lista.');
@@ -553,7 +569,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['accion'] ?? '') === 'alta_
             error_log('UBB RADIUS PPPoE: sin bitácora: ' . $e->getMessage());
         }
         $_SESSION['flash_radius_pppoe_ok'] = "Alta lista en RADIUS: usuario $usuario, IP fija $ip, perfil $perfil."
-            . ($generada ? " Contraseña generada: $pass (anótala para configurar el módem; no se vuelve a mostrar)." : '')
+            . ($deWifi ? ' Contraseña PPPoE: la misma del WiFi registrada en la plataforma.' : '')
+            . ($generada ? " El módem no tiene contraseña WiFi en la plataforma; contraseña generada: $pass (anótala para configurar el módem; no se vuelve a mostrar)." : '')
             . ' Se conectará por RADIUS en cuanto el módem tenga ese usuario y contraseña.' . $notaInv;
     } catch (Throwable $e) {
         if ($pdoPp instanceof PDO && $pdoPp->inTransaction()) {
@@ -660,8 +677,8 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
             </div>
             <div>
                 <label for="pp-pass">Contraseña PPPoE</label>
-                <input id="pp-pass" name="pass" placeholder="vacía = se genera una" autocomplete="new-password" aria-describedby="pp-pass-msg">
-                <small class="campo-msg" id="pp-pass-msg">No viene de la plataforma: se crea aquí. Si la dejas vacía se genera y se muestra una sola vez al terminar.</small>
+                <input id="pp-pass" name="pass" placeholder="vacía = la del WiFi de la plataforma" autocomplete="new-password" aria-describedby="pp-pass-msg">
+                <small class="campo-msg" id="pp-pass-msg">Déjala vacía: se usa la contraseña WiFi que registró la plataforma (es la misma). Si el módem no la tiene, se genera una y se muestra una sola vez.</small>
             </div>
             <div>
                 <label for="pp-perfil">Perfil</label>
