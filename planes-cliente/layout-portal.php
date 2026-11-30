@@ -70,6 +70,117 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var
 CSS;
 }
 
+/**
+ * TEMA OSCURO (estilo tablero). Capa encima del diseño claro: solo aplica con <html data-tema="oscuro">.
+ * El botón del menú lateral cambia entre claro y oscuro y lo recuerda en este navegador.
+ */
+function portalCssTema(): string
+{
+    return <<<'CSS'
+html[data-tema="oscuro"]{color-scheme:dark;
+  --bg:#0E0D14;--surface:#16151F;--surface-soft:#1A1925;--ink:#EDEBF5;--muted:#A3A0B5;
+  --line:#262433;--line-strong:#343145;--plum:#121119;--plum-2:#CFC8EA;--plum-3:#C4B5FD;
+  --lavender:#6D5BA8;--lavender-soft:#221B3A;--lavender-pale:#1A1726;
+  --green:#4ADE80;--green-soft:#12321F;--red:#F87171;--red-soft:#3A1717;
+  --blue:#93C5FD;--blue-soft:#172A45;--amber:#FBBF77;--amber-soft:#3B2A12;
+  --shadow:none;--shadow-hover:none}
+[data-tema="oscuro"] body{background:var(--bg);color:var(--ink)}
+[data-tema="oscuro"] ::selection{background:#4C3A8A;color:#fff}
+/* Títulos: letra Space Grotesk, más grandes */
+[data-tema="oscuro"] .titulo-pagina,[data-tema="oscuro"] .marca h1,[data-tema="oscuro"] .panel-cabecera h2,[data-tema="oscuro"] dialog.confirmar h2,[data-tema="oscuro"] .estadistica-numero,[data-tema="oscuro"] .tarjeta b,[data-tema="oscuro"] .general b,[data-tema="oscuro"] .plan-price{font-family:"Space Grotesk",Inter,sans-serif}
+[data-tema="oscuro"] .titulo-pagina{color:var(--ink);font-size:clamp(22px,2.4vw,30px);font-weight:600}
+[data-tema="oscuro"] .page-eyebrow{color:var(--muted)}
+/* Menú lateral */
+[data-tema="oscuro"] .sidebar{background:#121119;border-right:1px solid var(--line);box-shadow:none}
+[data-tema="oscuro"] .nav-link{color:#B9B6C9}
+[data-tema="oscuro"] .nav-link:hover{background:#1A1925;transform:none}
+[data-tema="oscuro"] .nav-link.active{background:#1E1C2B;border-color:#2E2B40;color:#EDEBF5;box-shadow:inset 3px 0 #C4B5FD}
+[data-tema="oscuro"] .nav-icon{color:#C4B5FD}
+[data-tema="oscuro"] .sidebar-brand{border-color:var(--line)}
+[data-tema="oscuro"] .brand-monogram{background:#C4B5FD;color:#1B1530;border:0}
+[data-tema="oscuro"] .sidebar-status{background:#16151F;border-color:var(--line)}
+/* Tarjetas, cajas y bandas */
+[data-tema="oscuro"] .caja,[data-tema="oscuro"] .tarjeta,[data-tema="oscuro"] .tarjeta-estadistica,[data-tema="oscuro"] .panel,[data-tema="oscuro"] .radius-nas-card,[data-tema="oscuro"] .dhcp-metrica,[data-tema="oscuro"] .module-step,[data-tema="oscuro"] .actividad-item,[data-tema="oscuro"] .perfil-card,[data-tema="oscuro"] .plan-card,[data-tema="oscuro"] .dato-cliente,[data-tema="oscuro"] .modal-contenido,[data-tema="oscuro"] .tabla-contenedor{background:#16151F!important;border-color:var(--line)!important;box-shadow:none}
+[data-tema="oscuro"] .caja,[data-tema="oscuro"] .tarjeta,[data-tema="oscuro"] .tarjeta-estadistica{border-radius:16px}
+[data-tema="oscuro"] .tarjeta b,[data-tema="oscuro"] .estadistica-numero,[data-tema="oscuro"] .plan-price,[data-tema="oscuro"] .pppoe-mini-resumen strong{color:var(--ink);font-size:30px;font-weight:600}
+[data-tema="oscuro"] .general{background:#16151F;border:1px solid var(--line);color:var(--ink)}
+[data-tema="oscuro"] .general span{color:var(--muted)}
+[data-tema="oscuro"] .general em{background:#221B3A;color:#DDD6FE}
+[data-tema="oscuro"] .general .g-total{border-color:var(--line)}
+[data-tema="oscuro"] .actividad-item:hover,[data-tema="oscuro"] .perfil-card:hover,[data-tema="oscuro"] .plan-card:hover{background:#1E1C2B!important;transform:none}
+[data-tema="oscuro"] .plan-speed,[data-tema="oscuro"] .activity-empty,[data-tema="oscuro"] .directorio-nota,[data-tema="oscuro"] .radius-nota,[data-tema="oscuro"] .dhcp-nota,[data-tema="oscuro"] .module-status,[data-tema="oscuro"] .mensaje-solicitud,[data-tema="oscuro"] .comparacion-item,[data-tema="oscuro"] .modal-pie,[data-tema="oscuro"] .pppoe-mini-resumen{background:#1E1C2B!important;border-color:var(--line)!important;color:var(--muted)}
+[data-tema="oscuro"] .modal-cabecera{background:#1E1C2B;border-color:var(--line)}
+[data-tema="oscuro"] .perfil-card.seleccionado{background:#221B3A!important;border-color:#C4B5FD!important}
+[data-tema="oscuro"] .perfil-card.es-perfil-actual,[data-tema="oscuro"] .comparacion-item.actual{background:#12321F!important;border-color:#2F6B47!important}
+/* Textos que tenían colores fijos oscuros */
+[data-tema="oscuro"] .usuario-nombre,[data-tema="oscuro"] .panel-cabecera h2,[data-tema="oscuro"] .plan-card h3,[data-tema="oscuro"] .plan-speed strong,[data-tema="oscuro"] .dato-cliente strong,[data-tema="oscuro"] .titulo-perfiles,[data-tema="oscuro"] .perfil-card strong,[data-tema="oscuro"] .comparacion-item strong,[data-tema="oscuro"] .activity-empty strong,[data-tema="oscuro"] .actividad-texto strong,[data-tema="oscuro"] .module-status strong,[data-tema="oscuro"] .radius-filtro,[data-tema="oscuro"] dialog.confirmar h2{color:var(--ink)}
+[data-tema="oscuro"] .estadistica-etiqueta,[data-tema="oscuro"] .estadistica-descripcion,[data-tema="oscuro"] .panel-cabecera p,[data-tema="oscuro"] .usuario-subtexto,[data-tema="oscuro"] .contador,[data-tema="oscuro"] .paginacion-resumen,[data-tema="oscuro"] .pagina-indicador,[data-tema="oscuro"] .pie,[data-tema="oscuro"] .empty-copy,[data-tema="oscuro"] .plan-speed small,[data-tema="oscuro"] .dato-cliente small,[data-tema="oscuro"] .perfil-card span,[data-tema="oscuro"] .comparacion-item small,[data-tema="oscuro"] .comparacion-item p,[data-tema="oscuro"] .actividad-texto small,[data-tema="oscuro"] .actividad-item time,[data-tema="oscuro"] .ayuda-desplazamiento,[data-tema="oscuro"] .activity-empty p,[data-tema="oscuro"] td,[data-tema="oscuro"] .tenue{color:var(--muted)}
+[data-tema="oscuro"] td b,[data-tema="oscuro"] td strong{color:var(--ink)}
+/* Tablas */
+[data-tema="oscuro"] thead,[data-tema="oscuro"] th{background:#16151F!important;color:var(--muted)!important}
+[data-tema="oscuro"] th,[data-tema="oscuro"] td{border-color:var(--line)}
+[data-tema="oscuro"] tbody tr:nth-child(even){background:transparent}
+[data-tema="oscuro"] tbody tr:hover{background:#1A1925}
+[data-tema="oscuro"] td{color:#D6D3E3}
+/* Campos de texto y menús */
+[data-tema="oscuro"] input,[data-tema="oscuro"] select,[data-tema="oscuro"] textarea,[data-tema="oscuro"] .buscador input,[data-tema="oscuro"] .dhcp-buscador input{background:#0E0D14!important;color:var(--ink);border-color:var(--line-strong)}
+[data-tema="oscuro"] input::placeholder{color:#7F7B93}
+[data-tema="oscuro"] input[readonly]{background:#1A1925!important;color:#CFC8EA}
+/* Etiquetas de estado */
+[data-tema="oscuro"] .ok,[data-tema="oscuro"] .estado.activo,[data-tema="oscuro"] .estado.relacionado,[data-tema="oscuro"] .estado.estado-ok,[data-tema="oscuro"] .plan-status,[data-tema="oscuro"] .radius-estado,[data-tema="oscuro"] .pill.acc-reactivar,[data-tema="oscuro"] .pill.plan.v60{background:#12321F;color:#86EFAC}
+[data-tema="oscuro"] .susp,[data-tema="oscuro"] .estado.inactivo,[data-tema="oscuro"] .estado.pendiente,[data-tema="oscuro"] .pill.acc-suspender{background:#3A1717;color:#FCA5A5}
+[data-tema="oscuro"] .gris{background:#262433;color:#B9B6C9}
+[data-tema="oscuro"] .rad,[data-tema="oscuro"] .pill.acc-cambiar_plan,[data-tema="oscuro"] .pill.plan.v30{background:#172A45;color:#93C5FD}
+[data-tema="oscuro"] .uisp,[data-tema="oscuro"] .radius-estado.sin-registros{background:#3B2A12;color:#FBBF77}
+[data-tema="oscuro"] .pill.plan,[data-tema="oscuro"] .pill.acc-alta,[data-tema="oscuro"] .etiqueta,[data-tema="oscuro"] .perfil-etiqueta,[data-tema="oscuro"] .module-tag,[data-tema="oscuro"] .filtro-cantidad{background:#221B3A;color:#DDD6FE;border-color:#2E2B40}
+/* Avisos */
+[data-tema="oscuro"] .mensaje{background:#12321F;color:#BBF7D0;border-color:#1F4A30;border-left-color:#4ADE80}
+[data-tema="oscuro"] .error,[data-tema="oscuro"] .aviso.error{background:#3A1717;color:#FECACA;border-color:#5A2626;border-left-color:#F87171}
+[data-tema="oscuro"] .aviso{background:#3B2A12!important;color:#FDE0B8;border-color:#5A4220;border-left-color:#FBBF77}
+[data-tema="oscuro"] .aviso code{background:#221B3A;color:#DDD6FE}
+[data-tema="oscuro"] .fase{background:#1A1726;color:#CFC8EA}
+[data-tema="oscuro"] .campo-msg.bien{color:#86EFAC}[data-tema="oscuro"] .campo-msg.mal{color:#FCA5A5}
+/* Botones: texto oscuro sobre color claro para que se lea bien */
+[data-tema="oscuro"] .b-plan,[data-tema="oscuro"] .b-alta,[data-tema="oscuro"] .boton-rosa,[data-tema="oscuro"] .boton-paginacion-principal,[data-tema="oscuro"] .tab.activo,[data-tema="oscuro"] .filtro-rapido.activo,[data-tema="oscuro"] a.boton.b-alta{background:#C4B5FD;color:#1B1530;border-color:#C4B5FD;box-shadow:none}
+[data-tema="oscuro"] .b-susp{background:#FCA5A5;color:#3A1212}
+[data-tema="oscuro"] .b-react{background:#86EFAC;color:#0F2A19}
+[data-tema="oscuro"] .b-sec,[data-tema="oscuro"] .boton-secundario,[data-tema="oscuro"] .boton-paginacion,[data-tema="oscuro"] .boton-flecha-tabla,[data-tema="oscuro"] .filtro-rapido,[data-tema="oscuro"] .tab,[data-tema="oscuro"] .radius-filtro{background:transparent;color:#DDD6FE;border:1px solid var(--line-strong)}
+[data-tema="oscuro"] .b-sec:hover,[data-tema="oscuro"] .boton-secundario:hover:not(:disabled),[data-tema="oscuro"] .boton-paginacion:hover:not(:disabled),[data-tema="oscuro"] .filtro-rapido:hover,[data-tema="oscuro"] .tab:hover{background:#1E1C2B;color:#EDEBF5}
+[data-tema="oscuro"] .tab small{background:#221B3A;color:#DDD6FE}
+/* Ventana de confirmación */
+[data-tema="oscuro"] dialog.confirmar{background:#16151F;border-color:var(--line-strong)}
+[data-tema="oscuro"] dialog.confirmar::backdrop{background:rgba(0,0,0,.6)}
+[data-tema="oscuro"] .logo{background:#fff}
+/* Móvil: tarjetas de tabla */
+@media(max-width:760px){[data-tema="oscuro"] tbody tr{background:#16151F!important;border-color:var(--line)}}
+/* Botón claro/oscuro */
+.tema-toggle{display:flex;align-items:center;gap:10px;width:100%;margin-top:12px;padding:11px 13px;border:1px solid rgba(255,255,255,.16);border-radius:12px;background:transparent;color:inherit;font-weight:600;font-size:13px}
+.tema-toggle:hover{background:rgba(255,255,255,.08)}
+[data-tema="oscuro"] .tema-toggle{border-color:var(--line);color:#DDD6FE}
+@media(max-width:900px){.tema-toggle{width:auto;margin:0;white-space:nowrap;flex:0 0 auto}}
+CSS;
+}
+
+/** Va en <head>: pone el tema guardado antes de pintar (sin parpadeo). Oscuro por defecto. */
+function portalTemaHead(): string
+{
+    return '<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">'
+        . '<script>(function(){var t="oscuro";try{t=localStorage.getItem("ubb-tema")||"oscuro";}catch(e){}'
+        . 'document.documentElement.setAttribute("data-tema",t);})();</script>';
+}
+
+/** Botón del menú para cambiar entre claro y oscuro. */
+function portalTemaBoton(): string
+{
+    return '<button type="button" class="tema-toggle" id="tema-toggle" aria-pressed="false">'
+        . '<span aria-hidden="true">◐</span><span id="tema-toggle-texto">Tema claro</span></button>'
+        . '<script>(function(){var b=document.getElementById("tema-toggle"),tx=document.getElementById("tema-toggle-texto");'
+        . 'function pintar(){var o=document.documentElement.getAttribute("data-tema")==="oscuro";'
+        . 'b.setAttribute("aria-pressed",o?"true":"false");tx.textContent=o?"Tema claro":"Tema oscuro";}'
+        . 'b.addEventListener("click",function(){var n=document.documentElement.getAttribute("data-tema")==="oscuro"?"claro":"oscuro";'
+        . 'document.documentElement.setAttribute("data-tema",n);try{localStorage.setItem("ubb-tema",n);}catch(e){}pintar();});pintar();})();</script>';
+}
+
 /** Barra lateral con el menú. $estado opcional: ['MikroTik' => true/false, 'RADIUS' => true/false]. */
 function portalMenu(string $moduloActual, array $estado = []): string
 {
@@ -88,7 +199,7 @@ function portalMenu(string $moduloActual, array $estado = []): string
         . portalEnlace('avisos', $moduloActual, '✉', 'Avisos de equipos')
         . portalEnlace('bitacora', $moduloActual, '☰', 'Bitácora')
         . '</div>'
-        . '</nav>';
+        . '</nav>' . portalTemaBoton();
     if ($estado !== []) {
         $h .= '<div class="sidebar-spacer"></div><div class="sidebar-status"><div class="sidebar-status-title">Estado de conexiones</div>';
         foreach ($estado as $nombre => $ok) {
@@ -113,6 +224,7 @@ function portalInicio(string $titulo, string $subtitulo, string $moduloActual): 
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
     <title><?= htmlspecialchars($titulo, ENT_QUOTES) ?> | UBB Comunicaciones</title>
+    <?= portalTemaHead() ?>
     <style>
 :root{
     color-scheme:light;
@@ -241,6 +353,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 }
 @media(max-width:420px){.resumen{grid-template-columns:1fr 1fr;gap:8px}.tarjeta{padding:12px}.tarjeta b{font-size:20px}.general b{font-size:20px}.general .g-total b{font-size:28px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+<?= portalCssTema() ?>
     </style>
 </head>
 <body data-modulo="<?= htmlspecialchars($moduloActual, ENT_QUOTES) ?>">

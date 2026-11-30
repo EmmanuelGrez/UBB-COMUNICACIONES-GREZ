@@ -1656,6 +1656,7 @@ function haceCuanto(string $fecha): string
 <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <?= portalTemaHead() ?>
 
 <title><?= escapar((['inicio'=>'Inicio','catalogo'=>'Catálogo comercial','perfiles'=>'Perfiles MikroTik','historial'=>'Gestión de cambios','solicitudes'=>'Gestión de cambios'])[$moduloActual] ?? 'Inicio') ?> | UBB Comunicaciones</title>
 
@@ -2149,6 +2150,7 @@ body:not([data-modulo="inicio"]) .pppoe-mini-resumen{display:none!important}
 .boton-paginacion,.filtro-rapido{font-size:13px}
 .pagina-indicador{font-size:13px}
 @media(max-width:640px){.page-eyebrow{font-size:13px}}
+<?= portalCssTema() ?>
 </style>
 
 </head>
