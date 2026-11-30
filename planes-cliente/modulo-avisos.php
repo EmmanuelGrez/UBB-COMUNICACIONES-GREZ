@@ -249,7 +249,7 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
                     <?php endif; ?>
                     <td><div class="acciones">
                         <?php if ($asignado && $eq['mac'] !== ''): ?>
-                            <a class="boton b-alta" href="?modulo=radius-pppoe&<?= escapar(http_build_query(['alta_mac' => $eq['mac'], 'alta_modelo' => $eq['modelo']])) ?>#pp-alta">Dar de alta PPPoE</a>
+                            <a class="boton b-alta" href="?modulo=radius-pppoe&<?= escapar(http_build_query(['alta_modem' => $eq['nombre'] !== '' ? $eq['nombre'] : $eq['mac']])) ?>#pp-alta">Dar de alta PPPoE</a>
                         <?php elseif ($bloqueado): ?>
                             <form method="post" action="?modulo=avisos" style="display:inline"
                                   data-confirmar="¿Aplicar el cambio de paquete del servicio #<?= (int) $rev['cambio']['id_servicio'] ?>?"
@@ -280,6 +280,6 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
         </div>
     </section>
 
-    <p class="nota">"Dar de alta PPPoE" abre el alta con el modelo y la MAC ya llenos; ahí revisas IP y perfil y confirmas. En un cambio de paquete, "Aplicar cambio" lo hace en RADIUS y en el router y marca el aviso; "Marcar revisado" se activa cuando el equipo ya tiene el plan pedido. Los avisos de SRV-1342 son pruebas de la plataforma.</p>
+    <p class="nota">"Dar de alta PPPoE" abre el alta y busca el módem en el inventario (usuario y MAC se llenan solos); ahí revisas IP, perfil y contraseña y confirmas. En un cambio de paquete, "Aplicar cambio" lo hace en RADIUS y en el router y marca el aviso; "Marcar revisado" se activa cuando el equipo ya tiene el plan pedido. Los avisos de SRV-1342 son pruebas de la plataforma.</p>
     <style>a.boton.b-alta{display:inline-block;padding:8px 14px;border-radius:9px;font-weight:600;font-size:13px;text-decoration:none;margin-right:6px}</style>
 <?php portalFin(); ?>
