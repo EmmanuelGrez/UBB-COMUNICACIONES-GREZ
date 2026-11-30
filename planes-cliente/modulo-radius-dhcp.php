@@ -243,11 +243,18 @@ if ($pdoRd instanceof PDO) {
     // Nombre del cliente desde la base de Jamileth (opcional)
     try {
         $mapaJamRd = obtenerMapaIntegracionDhcp(obtenerPDOJamileth());
+        try {
+            $asigRd = obtenerAsignacionesModems(obtenerPDOJamileth())['mac'];
+        } catch (Throwable $e) {
+            $asigRd = [];
+            error_log('UBB RADIUS DHCP: sin asignaciones del inventario: ' . $e->getMessage());
+        }
         foreach ($clientesRd as &$c) {
             $rel = $mapaJamRd[strtolower($cfgRd['servidor']) . '|' . strtoupper($c['mac'])] ?? null;
-            $c['nombre'] = $rel['nombre_cliente'] ?? '';
-            $c['servicio'] = (string) ($rel['id_servicio'] ?? '');
-            $c['modem'] = (string) ($rel['hostname'] ?? '');
+            $asg = $asigRd[strtoupper($c['mac'])] ?? null;   // la asignación del inventario manda
+            $c['nombre'] = $asg ? $asg['nombre_cliente'] : ($rel['nombre_cliente'] ?? '');
+            $c['servicio'] = $asg ? $asg['id_servicio'] : (string) ($rel['id_servicio'] ?? '');
+            $c['modem'] = ($asg && $asg['modem'] !== '') ? $asg['modem'] : (string) ($rel['hostname'] ?? '');
         }
         unset($c);
     } catch (Throwable $e) {
@@ -414,6 +421,16 @@ if ($qRd !== '' && $pdoRd instanceof PDO) {
                 }
             } catch (Throwable $e) {
                 error_log('UBB RADIUS DHCP: búsqueda sin nombres: ' . $e->getMessage());
+            }
+            try {
+                foreach (obtenerAsignacionesModems(obtenerPDOJamileth())['mac'] as $macAs => $a) {
+                    if ($a['nombre_cliente'] !== '') {
+                        $nombresQ[$macAs] = $a['nombre_cliente'];   // la asignación del inventario manda
+                        $serviciosQ[$macAs] = $a['id_servicio'];
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log('UBB RADIUS DHCP: búsqueda sin asignaciones: ' . $e->getMessage());
             }
             $modemsQ = [];
             if (isset($routerVistaRd)) {
