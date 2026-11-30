@@ -34,6 +34,11 @@ if (!is_string($csrfRd) || $csrfRd === '') {
     $_SESSION['csrf_radius_dhcp'] = $csrfRd;
 }
 
+/* Buscador del alta: trae la MAC del inventario de la plataforma (por nombre del módem o servicio de UISP). Solo lee. */
+if (isset($_GET['buscar_modem'])) {
+    avResponderBusquedaModem((string) $_GET['buscar_modem']);
+}
+
 $mensajeRd = (string) ($_SESSION['flash_radius_dhcp_ok'] ?? '');
 $errorRd = (string) ($_SESSION['flash_radius_dhcp_error'] ?? '');
 $avisoUispRd = (string) ($_SESSION['flash_radius_dhcp_uisp'] ?? '');
@@ -81,6 +86,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $pdoRd instanceof PDO) {
             throw new RuntimeException('La sesión del formulario venció. Recarga la pantalla.');
         }
         $accion = (string) ($_POST['accion'] ?? '');
+        if ($accion === 'alta' && trim((string) ($_POST['mac'] ?? '')) === '') {
+            throw new RuntimeException('Primero busca el módem en el inventario (nombre o número de servicio de UISP). No se dio de alta.');
+        }
         $mac = rdNormalizarMac((string) ($_POST['mac'] ?? ''));
 
         if ($accion === 'alta') {
@@ -722,9 +730,17 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
               data-verbo="Dar de alta">
             <input type="hidden" name="csrf_radius_dhcp" value="<?= escapar($csrfRd) ?>">
             <input type="hidden" name="accion" value="alta">
+            <div class="buscador-modem" style="grid-column:1/-1">
+                <label for="rd-modem">Módem (nombre o número de servicio de UISP)</label>
+                <div style="display:flex;gap:8px;flex-wrap:wrap">
+                    <input id="rd-modem" placeholder="UBB-TP5E6C8A  o  123" autocomplete="off" style="flex:1;min-width:200px">
+                    <button type="button" id="rd-buscar-modem" class="b-plan">Buscar en inventario</button>
+                </div>
+                <small class="campo-msg" id="rd-modem-msg" aria-live="polite">La MAC se toma del inventario de la plataforma.</small>
+            </div>
             <div>
-                <label for="mac">MAC del equipo</label>
-                <input id="mac" name="mac" placeholder="AA:BB:CC:DD:EE:FF" required>
+                <label for="mac">MAC del equipo (del inventario)</label>
+                <input id="mac" name="mac" class="mono" placeholder="se llena al buscar" required readonly>
             </div>
             <div>
                 <label for="ip">IP fija</label>
@@ -764,6 +780,38 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
         Hubo cambios (por ejemplo, una suspensión desde UISP). <a href="?modulo=radius-dhcp&vlan=<?= rawurlencode($vlanRd) ?>">Actualizar ahora</a>
     </div>
 <?php portalFin(); ?>
+<script>
+/* Alta DHCP: la MAC se trae del inventario de la plataforma; ya no se escribe a mano. */
+(function () {
+    var campo = document.getElementById('rd-modem'), boton = document.getElementById('rd-buscar-modem'),
+        msg = document.getElementById('rd-modem-msg'), mac = document.getElementById('mac');
+    if (!campo || !boton || !mac) return;
+    function buscar() {
+        var q = campo.value.trim();
+        mac.value = '';
+        if (q === '') { msg.className = 'campo-msg mal'; msg.textContent = 'Escribe el nombre del módem o el número de servicio de UISP.'; return; }
+        msg.className = 'campo-msg'; msg.textContent = 'Buscando en el inventario…';
+        boton.disabled = true;
+        var url = new URL(window.location.href);
+        url.searchParams.set('buscar_modem', q);
+        fetch(url.toString(), {credentials: 'same-origin', headers: {'Accept': 'application/json'}})
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+                if (!d.ok) { msg.className = 'campo-msg mal'; msg.textContent = d.mensaje || 'No se encontró.'; return; }
+                mac.value = d.mac;
+                msg.className = 'campo-msg bien';
+                msg.textContent = '✓ ' + (d.nombre || 'Módem') + ' → MAC ' + d.mac
+                    + (d.cliente ? ' · ' + d.cliente : '') + (d.servicio_uisp ? ' · servicio UISP ' + d.servicio_uisp : '')
+                    + (d.estado ? ' · ' + d.estado : '');
+            })
+            .catch(function () { msg.className = 'campo-msg mal'; msg.textContent = 'No se pudo consultar el inventario. Intenta de nuevo.'; })
+            .then(function () { boton.disabled = false; });
+    }
+    boton.addEventListener('click', buscar);
+    campo.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); buscar(); } });
+    campo.addEventListener('input', function () { mac.value = ''; });
+})();
+</script>
 <script>
 (function () {
     var firma = <?= json_encode($firmaRd) ?>;
