@@ -218,7 +218,67 @@ function apiEquipoPorAsignacion(PDO $radius, PDO $jam, int $idServicio): ?array
     throw new ApiError(409, 'SIN_RELACION', "El equipo asignado al servicio $idServicio tiene una IP que no corresponde a ninguna VLAN migrada.");
 }
 
+/**
+ * Equipo de un servicio. FUENTE PRINCIPAL: la asignación del inventario (asignaciones_equipo, la que Jamileth
+ * actualiza a mano). integracion_winbox (tabla vieja) solo se usa:
+ *   - como respaldo, si el servicio todavía no tiene asignación que esté en RADIUS;
+ *   - como revisión: si las dos apuntan a equipos DISTINTOS, no se hace nada (409) para no afectar al equivocado.
+ */
+const API_FLAG_ASIGNACION = '/etc/ubb-panel/api-asignacion-activa';   // si existe: regla nueva (asignación primero)
+
 function apiBuscarEquipo(PDO $radius, int $idServicio): array
+{
+    return is_file(API_FLAG_ASIGNACION)
+        ? apiBuscarEquipoPorAsignacion($radius, $idServicio)
+        : apiBuscarEquipoTablaVieja($radius, $idServicio);
+}
+
+function apiBuscarEquipoPorAsignacion(PDO $radius, int $idServicio): array
+{
+    try {
+        $jam = apiPdoJamileth();
+    } catch (Throwable $e) {
+        error_log('API RADIUS: sin base de UBB Pagos: ' . $e->getMessage());
+        throw new ApiError(500, 'ERROR_INTERNO', 'No se pudo consultar la base de UBB Pagos.');
+    }
+    $st = $jam->prepare('SELECT 1 FROM servicios WHERE id_servicio = ?');
+    $st->execute([$idServicio]);
+    if ($st->fetchColumn() === false) {
+        throw new ApiError(404, 'NO_EXISTE', "El servicio $idServicio no existe.");
+    }
+    try {
+        $porAsignacion = apiEquipoPorAsignacion($radius, $jam, $idServicio);   // 409 si tiene varios módems
+    } catch (ApiError $e) {
+        throw $e;
+    } catch (Throwable $e) {
+        error_log("API RADIUS: asignación del servicio $idServicio: " . $e->getMessage());
+        throw new ApiError(409, 'SIN_RELACION', "El equipo asignado al servicio $idServicio no tiene datos completos en RADIUS.");
+    }
+    $porTablaVieja = null;
+    $errorTablaVieja = null;
+    try {
+        $porTablaVieja = apiBuscarEquipoTablaVieja($radius, $idServicio);
+    } catch (ApiError $e) {
+        if ($e->resultado !== 'SIN_RELACION') {
+            throw $e;
+        }
+        $errorTablaVieja = $e;
+    }
+    $llave = fn (array $q) => ($q['tipo'] ?? '') === 'PPPOE' ? 'P|' . strtolower((string) $q['usuario']) : 'D|' . strtoupper((string) $q['mac']);
+    if ($porAsignacion !== null) {
+        if ($porTablaVieja !== null && $llave($porAsignacion) !== $llave($porTablaVieja)) {
+            throw new ApiError(409, 'SIN_RELACION', "El servicio $idServicio tiene un equipo en la asignación del inventario y otro distinto en la relación vieja; no se hace nada para no afectar al equivocado.");
+        }
+        return $porAsignacion;
+    }
+    if ($porTablaVieja !== null) {
+        return $porTablaVieja;   // respaldo mientras se completa la asignación
+    }
+    throw $errorTablaVieja ?? new ApiError(409, 'SIN_RELACION', "El servicio $idServicio no tiene un equipo relacionado.");
+}
+
+/** Búsqueda anterior, por integracion_winbox (tabla vieja). Solo se usa desde apiBuscarEquipo(). */
+function apiBuscarEquipoTablaVieja(PDO $radius, int $idServicio): array
 {
     try {
         $jam = apiPdoJamileth();
@@ -513,6 +573,11 @@ function apiServiciosDeEquipo(?string $mac, ?string $usuario): array
 }
 
 /* ---------- Programa ---------- */
+
+// Desde la terminal, comparar-api.php carga solo las funciones (no atiende ninguna petición).
+if (PHP_SAPI === 'cli' && defined('API_SOLO_FUNCIONES')) {
+    return;
+}
 
 try {
     $ruta = (string) parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH);

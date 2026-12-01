@@ -635,6 +635,32 @@ function rdUispCambiarPlan(PDO $pdo, Client $router, string $mac, string $ip, st
             return ' ⚠ UISP: ' . $e->getMessage() . ' Cámbialo a mano.';
         }
         if ($id === null && function_exists('obtenerPDOJamileth')) {
+            // Primero la asignación del inventario (la que Jamileth actualiza): por nombre del módem o por su MAC
+            // (la del router es la de la etiqueta +1, o +7 en TPX).
+            $jam = obtenerPDOJamileth();
+            $cands = [];
+            $hex = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', $mac));
+            if ($usuarioPppoe === '' && strlen($hex) === 12) {
+                foreach ([0, -1, -7] as $d) {
+                    $cands[] = implode(':', str_split(str_pad(strtoupper(dechex(hexdec($hex) + $d)), 12, '0', STR_PAD_LEFT), 2));
+                }
+            }
+            if ($usuarioPppoe !== '' || $cands) {
+                $st = $jam->prepare("SELECT DISTINCT s.uisp_service_id FROM asignaciones_equipo a
+                        JOIN equipos e ON e.id_equipo = a.id_equipo JOIN servicios s ON s.id_servicio = a.id_servicio
+                        WHERE a.fecha_retiro IS NULL AND s.uisp_service_id IS NOT NULL AND "
+                    . ($usuarioPppoe !== '' ? 'LOWER(TRIM(e.uisp_nombre)) = ?'
+                        : "UPPER(REPLACE(TRIM(e.mac), '-', ':')) IN (" . implode(',', array_fill(0, count($cands), '?')) . ')'));
+                $st->execute($usuarioPppoe !== '' ? [strtolower($usuarioPppoe)] : $cands);
+                $ids = array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+                if (count($ids) > 1) {
+                    return ' ⚠ UISP: está asignado a varios servicios (#' . implode(', #', $ids) . '); cámbialo a mano.';
+                }
+                $id = $ids[0] ?? null;
+            }
+        }
+        if ($id === null && function_exists('obtenerPDOJamileth')) {
+            // Respaldo: la relación vieja (integracion_winbox).
             $jam = obtenerPDOJamileth();
             $sql = "SELECT DISTINCT s.uisp_service_id FROM integracion_winbox w JOIN servicios s ON s.id_servicio = w.id_servicio
                     WHERE UPPER(w.estado_vinculacion) LIKE 'RELACIONADO%' AND s.uisp_service_id IS NOT NULL AND "
