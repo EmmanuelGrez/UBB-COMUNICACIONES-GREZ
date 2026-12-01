@@ -28,9 +28,17 @@ $fmt = fn ($n) => implode(':', str_split(str_pad(strtoupper(dechex($n)), 12, '0'
 
 /* ---------- Datos ---------- */
 $equipos = $jam->query("SELECT id_equipo, TRIM(COALESCE(uisp_nombre,'')) nombre, TRIM(COALESCE(mac,'')) mac, estado FROM equipos")->fetchAll();
-$asig = $jam->query("SELECT a.id_asignacion, a.id_servicio, a.id_equipo, e.id_equipo existe, e.uisp_nombre nombre, e.mac
-                     FROM asignaciones_equipo a LEFT JOIN equipos e ON e.id_equipo = a.id_equipo
-                     WHERE a.fecha_retiro IS NULL")->fetchAll();
+$sqlAsig = "SELECT a.id_asignacion, a.id_servicio, a.id_equipo, e.id_equipo existe, e.uisp_nombre nombre, e.mac, ar.nombre articulo
+            FROM asignaciones_equipo a LEFT JOIN equipos e ON e.id_equipo = a.id_equipo
+            LEFT JOIN articulos_inventario ar ON ar.id_articulo = e.id_articulo
+            WHERE a.fecha_retiro IS NULL";
+try {
+    $asig = $jam->query($sqlAsig)->fetchAll();
+} catch (Throwable $e) {
+    $asig = $jam->query(str_replace(['LEFT JOIN articulos_inventario ar ON ar.id_articulo = e.id_articulo', ', ar.nombre articulo'], ['', ', NULL articulo'], $sqlAsig))->fetchAll();
+}
+/* Módem = artículo con "dem" o nombre UBB-/UAC_. Las antenas (LBE, LiteBeam…) no van en RADIUS y no cuentan como segundo equipo. */
+$esModem = fn (array $a) => stripos((string) $a['articulo'], 'dem') !== false || preg_match('/^(UBB|UAC)[-_]/i', (string) $a['nombre']);
 $servicios = [];
 foreach ($jam->query("SELECT id_servicio, estado, tecnologia, uisp_service_id FROM servicios") as $s) {
     $servicios[(int) $s['id_servicio']] = $s;
@@ -77,7 +85,7 @@ foreach ($equipos as $e) {
     if (preg_match('/^UBB-TPX?([0-9A-F]{4,6})$/i', $n, $m)) {
         // El nombre trae el final de la MAC: debe cuadrar con la MAC guardada (etiqueta o router, ±1 / ±7).
         if (strlen($h) === 12) {
-            $cola = strtoupper($m[1]);
+            $cola = substr(strtoupper($m[1]), -4);   // el primer carácter tras TP/TPX no es de la MAC
             $cuadra = false;
             foreach ([0, 1, -1, 2, -2, 7, -7] as $d) {
                 if (substr($hex($fmt(hexdec($h) + $d)), -strlen($cola)) === $cola) { $cuadra = true; break; }
@@ -104,17 +112,21 @@ foreach ($asig as $a) {
         $agrega('a_serv_no_existe', 'Asignación a un servicio que no existe', 'Jamileth', $quien);
         continue;
     }
-    $equiposPorServ[$sid][] = $quien;
     $servPorEquipo[(int) $a['id_equipo']][] = "servicio $sid";
+    if (!$esModem($a)) {
+        $antenas = ($antenas ?? 0) + 1;
+        continue;
+    }
+    $equiposPorServ[$sid][] = $quien;
     $est = strtoupper((string) $servicios[$sid]['estado']);
     if (!in_array($est, ['ACTIVO', 'SUSPENDIDO'], true)) {
-        $agrega('a_serv_baja', 'Equipo asignado a un servicio que no está activo ni suspendido', 'Jamileth', "$quien  (servicio $est)");
+        $agrega('a_serv_baja', 'Módem asignado a un servicio dado de baja (debería retirarse)', 'Jamileth', "$quien  (servicio $est)");
     }
     if (!$enRadius((string) $a['nombre'], (string) $a['mac'])) {
-        $agrega('a_no_radius', 'Equipo asignado que no está dado de alta en RADIUS', 'Grez (alta) o Jamileth (si el dato está mal)', $quien);
+        $agrega('a_no_radius', 'Módem asignado que no está dado de alta en RADIUS', 'Grez (alta) o Jamileth (si el dato está mal)', $quien);
     }
 }
-foreach ($equiposPorServ as $sid => $l) if (count($l) > 1) $agrega('a_varios', 'Servicio con más de un equipo asignado', 'Jamileth', implode('  |  ', $l));
+foreach ($equiposPorServ as $sid => $l) if (count($l) > 1) $agrega('a_varios', 'Servicio con más de un MÓDEM asignado', 'Jamileth', implode('  |  ', $l));
 foreach ($servPorEquipo as $eid => $l) if (count($l) > 1) $agrega('a_equipo_2serv', 'Un equipo asignado a varios servicios a la vez', 'Jamileth', "equipo #$eid → " . implode(', ', $l));
 
 /* ---------- 3. Servicios ---------- */
@@ -123,7 +135,7 @@ foreach ($servicios as $sid => $s) {
     $est = strtoupper((string) $s['estado']);
     $estados[$est] = ($estados[$est] ?? 0) + 1;
     if ($est === 'ACTIVO' && !isset($equiposPorServ[$sid])) {
-        $agrega('s_activo_sin_equipo', 'Servicio ACTIVO sin equipo asignado', 'Jamileth', "servicio $sid · " . ($s['tecnologia'] ?: 'sin tecnología') . ' · UISP ' . ($s['uisp_service_id'] ?: '—'));
+        $agrega('s_activo_sin_equipo', 'Servicio ACTIVO sin módem asignado', 'Jamileth', "servicio $sid · " . ($s['tecnologia'] ?: 'sin tecnología') . ' · UISP ' . ($s['uisp_service_id'] ?: '—'));
     }
     if (in_array($est, ['ACTIVO', 'SUSPENDIDO'], true) && empty($s['uisp_service_id'])) {
         $agrega('s_sin_uisp', 'Servicio sin número de UISP', 'Jamileth', "servicio $sid · $est");
@@ -137,7 +149,7 @@ foreach ($winbox as $w) {
     $esPppoe = strtoupper((string) $w['tipo_fuente']) !== 'DHCP' && trim((string) $w['pppoe_name']) !== '';
     $winPorServ[$sid][] = $esPppoe ? 'PPPoE ' . trim((string) $w['pppoe_name']) : 'DHCP ' . $w['mac'];
     if ($esPppoe && !isset($pppoe[strtolower(trim((string) $w['pppoe_name']))])) {
-        $agrega('w_pppoe_falso', 'winbox: nombre PPPoE que no es una cuenta (p. ej. el modelo del módem)', 'Jamileth (sincronización)', "servicio $sid · \"{$w['pppoe_name']}\"");
+        $agrega('w_pppoe_falso', 'winbox: nombre PPPoE que no existe en RADIUS (no migrado, mal escrito o el modelo)', 'Jamileth (sincronización)', "servicio $sid · \"{$w['pppoe_name']}\"");
     }
 }
 foreach ($winPorServ as $sid => $l) if (count(array_unique($l)) > 1) $agrega('w_varios', 'winbox: servicio con varios equipos relacionados', 'Jamileth', "servicio $sid → " . implode(', ', array_unique($l)));
@@ -156,6 +168,7 @@ if ($csv) {
 
 echo "SOLO LECTURA · " . date('Y-m-d H:i') . "\n\n";
 echo "Plataforma: " . count($equipos) . " equipos · " . count($asig) . " asignaciones vigentes · " . count($servicios) . " servicios · " . count($winbox) . " filas winbox RELACIONADO\n";
+echo "Asignaciones de antenas u otros equipos (no módem, no se revisan contra RADIUS): " . ($antenas ?? 0) . "\n";
 echo "Servicios por estado: ";
 arsort($estados);
 echo implode(' · ', array_map(fn ($k, $v) => "$k $v", array_keys($estados), $estados)) . "\n\n";
