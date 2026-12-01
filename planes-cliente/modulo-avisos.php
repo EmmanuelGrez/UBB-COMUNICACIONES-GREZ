@@ -288,6 +288,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['
             if ($rev['ok'] && !$rev['aplicado']) {
                 throw new RuntimeException("Falta aplicar el cambio: el equipo sigue en {$rev['equipo']['plan']} y se pidió {$rev['destino']}.");
             }
+            if (!$rev['ok'] && ($_POST['sin_aplicar'] ?? '') !== '1') {
+                throw new RuntimeException("El cambio de paquete del aviso #$id no se ha aplicado ({$rev['error']}). No se marcó.");
+            }
+            if (!$rev['ok'] && $radius instanceof PDO) {
+                rdBitacora($radius, '', '', 'aviso_sin_aplicar', "Aviso #$id de cambio de paquete marcado revisado SIN aplicar: {$rev['error']}", 'PANEL');
+            }
         }
 
         $r = avApi('POST', '/notificaciones.php?revisada=' . $id);
@@ -312,6 +318,24 @@ if (array_filter($avisos, fn ($a) => ($a['tipo'] ?? '') === AV_TIPO_CAMBIO)) {
     foreach ($avisos as $a) {
         if (($a['tipo'] ?? '') === AV_TIPO_CAMBIO) {
             $revisionAv[(int) ($a['id'] ?? 0)] = avRevisarCambio($a, $jamAv, $radiusAv);
+        }
+    }
+}
+
+// Retirados: ¿el módem sigue dado de alta en RADIUS? (seguiría teniendo internet)
+$sigueAv = [];
+if (array_filter($avisos, fn ($a) => ($a['tipo'] ?? '') === 'EQUIPO_RETIRADO')) {
+    if (!isset($radiusAv)) {
+        [$jamAv, $radiusAv] = avConexiones($dbConfig);
+    }
+    foreach ($avisos as $a) {
+        if (($a['tipo'] ?? '') === 'EQUIPO_RETIRADO') {
+            $d = avDatosEquipo($a);
+            try {
+                $sigueAv[(int) ($a['id'] ?? 0)] = avYaEnRadius($radiusAv, $d['nombre'], $d['mac']);
+            } catch (Throwable $e) {
+                error_log('UBB avisos: no se pudo revisar el retiro: ' . $e->getMessage());
+            }
         }
     }
 }
@@ -397,10 +421,27 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
                             </form>
                         <?php elseif ($rev && $rev['ok']): ?>
                             <span class="pill ok">Cambio aplicado</span>
+                        <?php elseif ($tipo === 'EQUIPO_RETIRADO' && !empty($sigueAv[(int) ($a['id'] ?? 0)])): ?>
+                            <a class="boton b-alerta" href="?modulo=radius-dhcp&<?= escapar(http_build_query(['q' => $sigueAv[(int) ($a['id'] ?? 0)]])) ?>" title="Sigue dado de alta en RADIUS como <?= escapar($sigueAv[(int) ($a['id'] ?? 0)]) ?>">Sigue en RADIUS →</a>
                         <?php elseif ($tipo === 'EQUIPO_RETIRADO'): ?>
-                            <span class="tenue">Revisar si hay que quitarlo de RADIUS</span>
+                            <span class="pill ok">Ya no está en RADIUS</span>
                         <?php endif; ?>
-                        <form method="post" action="?modulo=avisos" style="display:inline">
+                        <?php
+                        // Marcar revisado quita el aviso para siempre: pedir confirmación cuando quedaría algo pendiente.
+                        $idA = (int) ($a['id'] ?? 0);
+                        $riesgo = '';
+                        if ($rev && !$rev['ok']) {
+                            $riesgo = 'El cambio de paquete NO se ha aplicado (' . $rev['error'] . '). Si lo marcas, el aviso desaparece y el cliente se queda con su velocidad actual.';
+                        } elseif ($asignado && empty($listoAv[$idA])) {
+                            $riesgo = 'Este equipo todavía no está dado de alta en RADIUS. Si lo marcas, el aviso desaparece y el cliente no tendrá servicio hasta que alguien lo dé de alta.';
+                        } elseif ($tipo === 'EQUIPO_RETIRADO' && !empty($sigueAv[$idA])) {
+                            $riesgo = 'El equipo retirado sigue dado de alta en RADIUS (' . $sigueAv[$idA] . '), así que todavía puede conectarse. Revísalo antes de marcar.';
+                        }
+                        ?>
+                        <form method="post" action="?modulo=avisos" style="display:inline"<?php if ($riesgo !== ''): ?>
+                              data-confirmar="¿Marcar revisado el aviso de <?= escapar((string) ($a['codigo_servicio'] ?? '#' . $idA)) ?>?"
+                              data-detalle="<?= escapar($riesgo) ?>" data-verbo="Marcar de todos modos" data-tono="peligro"<?php endif; ?>>
+                            <?php if ($rev && !$rev['ok']): ?><input type="hidden" name="sin_aplicar" value="1"><?php endif; ?>
                             <input type="hidden" name="csrf_avisos" value="<?= escapar($csrfAv) ?>">
                             <input type="hidden" name="accion" value="revisado">
                             <input type="hidden" name="id" value="<?= (int) ($a['id'] ?? 0) ?>">
@@ -414,5 +455,5 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
         </div>
     </section>
 
-    <style>a.boton.b-listo{display:inline-block;padding:8px 14px;border-radius:9px;font-weight:600;font-size:13px;text-decoration:none;margin-right:6px;background:#1f8a57;color:#fff}[data-tema="oscuro"] a.boton.b-listo{background:#86EFAC;color:#0F2A19}a.boton.b-alta{display:inline-block;padding:8px 14px;border-radius:9px;font-weight:600;font-size:13px;text-decoration:none;margin-right:6px}</style>
+    <style>a.boton.b-listo{display:inline-block;padding:8px 14px;border-radius:9px;font-weight:600;font-size:13px;text-decoration:none;margin-right:6px;background:#1f8a57;color:#fff}[data-tema="oscuro"] a.boton.b-listo{background:#86EFAC;color:#0F2A19}a.boton.b-alerta{display:inline-block;padding:8px 14px;border-radius:9px;font-weight:600;font-size:13px;text-decoration:none;margin-right:6px;background:#b42318;color:#fff}[data-tema="oscuro"] a.boton.b-alerta{background:#FCA5A5;color:#3B0A0A}a.boton.b-alta{display:inline-block;padding:8px 14px;border-radius:9px;font-weight:600;font-size:13px;text-decoration:none;margin-right:6px}</style>
 <?php portalFin(); ?>
