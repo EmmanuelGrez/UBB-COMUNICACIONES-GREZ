@@ -214,6 +214,36 @@ function avYaEnRadius(?PDO $radius, string $nombre, string $mac): ?string
     return null;
 }
 
+/**
+ * Servicios a los que está asignado HOY (asignación vigente) el equipo: por nombre, o por MAC (exacta, ±1, ±7).
+ * Se revisan tanto los datos del aviso como la cuenta de RADIUS que se va a borrar.
+ */
+function avAsignadoAhora(PDO $jam, array $nombres, array $macs): array
+{
+    $cands = [];
+    foreach ($macs as $mac) {
+        $hex = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', (string) $mac));
+        if (strlen($hex) !== 12) {
+            continue;
+        }
+        foreach ([0, 1, -1, 7, -7] as $d) {
+            $cands[] = implode(':', str_split(str_pad(strtoupper(dechex(hexdec($hex) + $d)), 12, '0', STR_PAD_LEFT), 2));
+        }
+    }
+    $nombres = array_values(array_unique(array_filter(array_map(fn ($n) => strtolower(trim((string) $n)), $nombres))));
+    $cands = array_values(array_unique($cands));
+    if (!$nombres && !$cands) {
+        return [];
+    }
+    $cond = [];
+    if ($nombres) $cond[] = 'LOWER(TRIM(e.uisp_nombre)) IN (' . implode(',', array_fill(0, count($nombres), '?')) . ')';
+    if ($cands) $cond[] = "UPPER(REPLACE(TRIM(e.mac), '-', ':')) IN (" . implode(',', array_fill(0, count($cands), '?')) . ')';
+    $st = $jam->prepare('SELECT DISTINCT a.id_servicio FROM asignaciones_equipo a JOIN equipos e ON e.id_equipo = a.id_equipo
+                         WHERE a.fecha_retiro IS NULL AND (' . implode(' OR ', $cond) . ')');
+    $st->execute(array_merge($nombres, $cands));
+    return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
+}
+
 /** Busca un aviso pendiente por id en la plataforma (no se confía en lo que manda el navegador). */
 function avAvisoPorId(int $id): ?array
 {
@@ -226,7 +256,7 @@ function avAvisoPorId(int $id): ?array
     return null;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['revisado', 'aplicar_cambio'], true)) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['revisado', 'aplicar_cambio', 'quitar_radius'], true)) {
     $id = (int) ($_POST['id'] ?? 0);
     try {
         if (!hash_equals($csrfAv, (string) ($_POST['csrf_avisos'] ?? '')) || $id <= 0) {
@@ -239,7 +269,85 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['
         $esCambio = ($aviso['tipo'] ?? '') === AV_TIPO_CAMBIO;
         $mensajeOk = '';
 
-        if ($_POST['accion'] === 'aplicar_cambio') {
+        if ($_POST['accion'] === 'quitar_radius') {
+            if (($aviso['tipo'] ?? '') !== 'EQUIPO_RETIRADO') {
+                throw new RuntimeException("El aviso #$id no es de un equipo retirado.");
+            }
+            rdExigirClave((string) ($_POST['clave'] ?? ''));
+            [$jam, $radius] = avConexiones($dbConfig);
+            if (!$jam || !$radius) {
+                throw new RuntimeException('Sin conexión con la plataforma o con RADIUS. No se borró nada.');
+            }
+            $d = avDatosEquipo($aviso);
+            $u = avYaEnRadius($radius, $d['nombre'], $d['mac']);
+            if ($u === null) {
+                throw new RuntimeException('Ese equipo ya no está en RADIUS. Puedes marcar el aviso como revisado.');
+            }
+            // Nunca borrar un equipo que la plataforma tiene asignado a un servicio (p. ej. ya se reinstaló).
+            $asignado = avAsignadoAhora($jam, [$d['nombre'], $u], [$d['mac'], $u]);
+            if ($asignado) {
+                throw new RuntimeException("No se borró: ese equipo está asignado ahora al servicio " . implode(', ', $asignado)
+                    . ' en la plataforma. Si ya se instaló con otro cliente, hay que revisar su alta, no borrarlo.');
+            }
+            // Respaldo completo antes de borrar (queda en la bitácora para poder regresarlo).
+            $st = $radius->prepare('SELECT attribute, op, value FROM radcheck WHERE username = ?');
+            $st->execute([$u]);
+            $check = $st->fetchAll(PDO::FETCH_ASSOC);
+            $st = $radius->prepare('SELECT attribute, op, value FROM radreply WHERE username = ?');
+            $st->execute([$u]);
+            $reply = $st->fetchAll(PDO::FETCH_ASSOC);
+            $ip = '';
+            foreach ($reply as $f) if ($f['attribute'] === 'Framed-IP-Address') $ip = (string) $f['value'];
+            $esPppoe = (bool) array_filter($check, fn ($f) => $f['attribute'] === 'Cleartext-Password');
+            $respaldo = json_encode(['radcheck' => array_map(fn ($f) => $f['attribute'] === 'Cleartext-Password' ? $f + ['value' => '(oculta)'] : $f, $check), 'radreply' => $reply],
+                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+
+            // El respaldo se guarda en la bitácora dentro de la misma transacción; si no quedó completo, no se borra nada.
+            $detalleB = "Equipo retirado de {$aviso['codigo_servicio']} (aviso #$id). Respaldo: $respaldo";
+            $radius->beginTransaction();
+            $radius->prepare("INSERT INTO ubb_bitacora (mac, ip, accion, detalle, origen) VALUES (?, ?, 'quitar_radius', ?, 'PANEL')")
+                ->execute([$u, $ip, $detalleB]);
+            $st = $radius->prepare("SELECT detalle FROM ubb_bitacora WHERE mac = ? AND accion = 'quitar_radius' ORDER BY fecha DESC LIMIT 1");
+            $st->execute([$u]);
+            if ((string) $st->fetchColumn() !== $detalleB) {
+                $radius->rollBack();
+                throw new RuntimeException('No se pudo guardar el respaldo completo en la Bitácora. No se borró nada.');
+            }
+            $radius->prepare('DELETE FROM radcheck WHERE username = ?')->execute([$u]);
+            $radius->prepare('DELETE FROM radreply WHERE username = ?')->execute([$u]);
+            $radius->prepare('DELETE FROM ubb_suspensiones WHERE username = ?')->execute([$u]);
+            $radius->commit();
+
+            // Desconectarlo del router para que no se quede con la sesión. Si falla, ya no podrá volver a entrar.
+            $avisoRouter = '';
+            try {
+                $cfgR = $mikrotikConfig;
+                if ($esPppoe) {
+                    $cfgR['host'] = '10.0.1.6';   // router PPPoE (MKR-FSL02)
+                    $rt = crearClienteMikrotik($cfgR);
+                    foreach ($rt->query((new \RouterOS\Query('/ppp/active/print', ['=.proplist=.id']))->where('name', $u))->read() as $act) {
+                        if (isset($act['.id'])) $rt->query((new \RouterOS\Query('/ppp/active/remove'))->equal('.id', (string) $act['.id']))->read();
+                    }
+                } else {
+                    foreach (rdVlans() as $cfgV) {
+                        if ($ip !== '' && strpos($ip, $cfgV['prefijo']) === 0) {
+                            $cfgR['host'] = $cfgV['router'];
+                            $rt = crearClienteMikrotik($cfgR);
+                            rdQuitarConcesion($rt, $u);
+                            foreach (rdIdsLista($rt, $ip) as $idL) {
+                                rdRouter($rt, (new \RouterOS\Query('/ip/firewall/address-list/remove'))->equal('.id', $idL));
+                            }
+                            rdCortarConexiones($rt, $ip);
+                            break;
+                        }
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log('UBB avisos quitar_radius router: ' . $e->getMessage());
+                $avisoRouter = 'No se pudo desconectar en el router (' . $e->getMessage() . '); ya no podrá volver a conectarse. ';
+            }
+            $mensajeOk = "Quitado de RADIUS: $u" . ($ip !== '' ? " ($ip)" : '') . '. Sus datos quedaron en la Bitácora. ' . $avisoRouter;
+        } elseif ($_POST['accion'] === 'aplicar_cambio') {
             if (!$esCambio) {
                 throw new RuntimeException("El aviso #$id no es una solicitud de cambio de paquete.");
             }
@@ -301,6 +409,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['
             ? ['ok', $mensajeOk . "Aviso #$id marcado como revisado."]
             : [$mensajeOk !== '' ? 'ok' : 'error', $mensajeOk . "No se pudo marcar el aviso #$id: {$r['error']}"];
     } catch (Throwable $e) {
+        if (isset($radius) && $radius instanceof PDO && $radius->inTransaction()) {
+            $radius->rollBack();
+        }
         error_log('UBB avisos: ' . $e->getMessage());
         $_SESSION['flash_avisos'] = ['error', $e instanceof PDOException ? 'La base rechazó el cambio. No se marcó el aviso.' : $e->getMessage()];
     }
@@ -425,8 +536,18 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
                             </form>
                         <?php elseif ($rev && $rev['ok']): ?>
                             <span class="pill ok">Cambio aplicado</span>
-                        <?php elseif ($tipo === 'EQUIPO_RETIRADO' && !empty($sigueAv[(int) ($a['id'] ?? 0)])): ?>
-                            <a class="boton b-alerta" href="?modulo=radius-dhcp&<?= escapar(http_build_query(['q' => $sigueAv[(int) ($a['id'] ?? 0)]])) ?>" title="Sigue dado de alta en RADIUS como <?= escapar($sigueAv[(int) ($a['id'] ?? 0)]) ?>">Sigue en RADIUS →</a>
+                        <?php elseif ($tipo === 'EQUIPO_RETIRADO' && !empty($sigueAv[(int) ($a['id'] ?? 0)])): $uR = $sigueAv[(int) ($a['id'] ?? 0)]; ?>
+                            <form method="post" action="?modulo=avisos" style="display:inline"
+                                  data-confirmar="¿Quitar <?= escapar($uR) ?> de RADIUS?"
+                                  data-detalle="Se retiró de <?= escapar((string) ($a['codigo_servicio'] ?? '')) ?>. Se borra de RADIUS y se desconecta, así ya no puede entrar a internet con los datos de ese cliente. En la plataforma no cambia nada. Sus datos quedan en la Bitácora y el aviso queda revisado."
+                                  data-verbo="Quitar de RADIUS" data-tono="peligro" data-pedir-clave="1">
+                                <input type="hidden" name="csrf_avisos" value="<?= escapar($csrfAv) ?>">
+                                <input type="hidden" name="accion" value="quitar_radius">
+                                <input type="hidden" name="id" value="<?= (int) ($a['id'] ?? 0) ?>">
+                                <input type="hidden" name="clave" value="">
+                                <button class="b-susp" type="submit" title="Sigue dado de alta en RADIUS como <?= escapar($uR) ?>">Quitar de RADIUS</button>
+                            </form>
+                            <br><a class="tenue" href="?modulo=radius-dhcp&<?= escapar(http_build_query(['q' => $uR])) ?>">Ver equipo</a>
                         <?php elseif ($tipo === 'EQUIPO_RETIRADO'): ?>
                             <span class="pill ok">Ya no está en RADIUS</span>
                         <?php endif; ?>
