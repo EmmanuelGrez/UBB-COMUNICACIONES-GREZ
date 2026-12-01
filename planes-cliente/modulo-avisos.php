@@ -493,8 +493,6 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
                 $eq = avDatosEquipo($a);
                 $tipo = (string) ($a['tipo'] ?? '');
                 $asignado = $tipo === 'EQUIPO_ASIGNADO' || $tipo === 'EQUIPO_CAMBIADO';   // cambiado = se asignó otro módem
-                // Antenas (LBE, LiteBeam…) y otros equipos que no son módem: no van en RADIUS.
-                $esAntena = $asignado && $eq['nombre'] !== '' && !preg_match('/^(UBB|UAC)[-_]/i', $eq['nombre']);
                 $rev = $revisionAv[(int) ($a['id'] ?? 0)] ?? null;
                 $bloqueado = $rev && $rev['ok'] && !$rev['aplicado'];
             ?>
@@ -517,9 +515,7 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
                         <td data-t="Equipo" class="mono"><?= escapar($eq['nombre'] ?: '—') ?><br><small><?= escapar($eq['mac'] ?: '—') ?></small></td>
                     <?php endif; ?>
                     <td><div class="acciones">
-                        <?php if ($esAntena): ?>
-                            <span class="pill gris" title="Las antenas son solo el enlace de radio; en RADIUS va el módem del cliente.">Antena · no va en RADIUS</span>
-                        <?php elseif ($asignado && !empty($listoAv[(int) ($a['id'] ?? 0)])): ?>
+                        <?php if ($asignado && !empty($listoAv[(int) ($a['id'] ?? 0)])): ?>
                             <a class="boton b-listo" href="?modulo=radius-dhcp&<?= escapar(http_build_query(['q' => $listoAv[(int) ($a['id'] ?? 0)]])) ?>" title="Ya está dado de alta en RADIUS como <?= escapar($listoAv[(int) ($a['id'] ?? 0)]) ?>">Listo →</a>
                         <?php elseif ($asignado && $eq['mac'] !== ''): ?>
                             <a class="boton b-alta" href="?modulo=radius-pppoe&<?= escapar(http_build_query(['alta_modem' => $eq['nombre'] !== '' ? $eq['nombre'] : $eq['mac']])) ?>#pp-alta">Dar de alta PPPoE</a>
@@ -557,7 +553,7 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
                         $riesgo = '';
                         if ($rev && !$rev['ok']) {
                             $riesgo = 'El cambio de paquete NO se ha aplicado (' . $rev['error'] . '). Si lo marcas, el aviso desaparece y el cliente se queda con su velocidad actual.';
-                        } elseif ($asignado && !$esAntena && empty($listoAv[$idA])) {
+                        } elseif ($asignado && empty($listoAv[$idA])) {
                             $riesgo = 'Este equipo todavía no está dado de alta en RADIUS. Si lo marcas, el aviso desaparece y el cliente no tendrá servicio hasta que alguien lo dé de alta.';
                         } elseif ($tipo === 'EQUIPO_RETIRADO' && !empty($sigueAv[$idA])) {
                             $riesgo = 'El equipo retirado sigue dado de alta en RADIUS (' . $sigueAv[$idA] . '), así que todavía puede conectarse. Revísalo antes de marcar.';
