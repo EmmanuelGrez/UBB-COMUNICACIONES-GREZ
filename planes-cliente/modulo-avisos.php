@@ -65,9 +65,16 @@ function avEquipoServicio(PDO $jam, PDO $radius, int $idServicio): array
     foreach ($st->fetchAll() as $f) {
         $equipos[strtoupper(trim((string) $f['servidor_dhcp'])) . '|' . strtoupper(trim((string) $f['mac']))] = $f;
     }
+    if (count($equipos) === 0) {
+        // Sin DHCP en integracion_winbox: usar la asignación del inventario (DHCP o PPPoE).
+        $porAsig = avEquipoPorAsignacion($jam, $radius, $idServicio);
+        if ($porAsig !== null) {
+            return $porAsig;
+        }
+    }
     if (count($equipos) !== 1) {
         throw new RuntimeException(count($equipos) === 0
-            ? "El servicio $idServicio no tiene un equipo DHCP relacionado en la plataforma."
+            ? "El servicio $idServicio no tiene equipo asignado en la plataforma que esté en RADIUS."
             : "El servicio $idServicio tiene varios equipos relacionados; no se toca para no afectar al equivocado.");
     }
     $fila = reset($equipos);
@@ -80,8 +87,61 @@ function avEquipoServicio(PDO $jam, PDO $radius, int $idServicio): array
     if (strpos($cliente['ip'], $cfg['prefijo']) !== 0) {
         throw new RuntimeException("El equipo $mac tiene una IP que no es de la VLAN {$cfg['vlan']}.");
     }
-    return ['mac' => $mac, 'ip' => $cliente['ip'], 'cfg' => $cfg, 'plan' => rdPlanVigente($radius, $mac),
+    return ['tipo' => 'DHCP', 'mac' => $mac, 'ip' => $cliente['ip'], 'cfg' => $cfg, 'plan' => rdPlanVigente($radius, $mac),
             'suspendido' => $cliente['lista'] === RD_LISTA_DEUDORES];
+}
+
+/**
+ * Equipo del servicio según la asignación del inventario (asignaciones_equipo, vigente).
+ * PPPoE por nombre del módem; DHCP por MAC (exacta, +1, o +7 en TPX) en una VLAN migrada.
+ * Solo si queda exactamente uno en RADIUS. Null si no hay ninguno.
+ */
+function avEquipoPorAsignacion(PDO $jam, PDO $radius, int $idServicio): ?array
+{
+    $st = $jam->prepare("SELECT e.uisp_nombre, e.mac FROM asignaciones_equipo a JOIN equipos e ON e.id_equipo = a.id_equipo
+                         WHERE a.id_servicio = ? AND a.fecha_retiro IS NULL");
+    $st->execute([$idServicio]);
+    $hallados = [];
+    foreach ($st->fetchAll() as $f) {
+        $nombre = trim((string) $f['uisp_nombre']);
+        if ($nombre !== '') {
+            $q = $radius->prepare("SELECT c.username,
+                       (SELECT value FROM radreply WHERE username = c.username AND attribute = 'Framed-IP-Address' LIMIT 1) ip,
+                       (SELECT value FROM radreply WHERE username = c.username AND attribute = 'Mikrotik-Group' LIMIT 1) perfil,
+                       (SELECT COUNT(*) FROM radreply WHERE username = c.username AND attribute = 'Mikrotik-Address-List' AND value = ?) susp
+                FROM radcheck c WHERE LOWER(c.username) = ? AND c.attribute = 'Cleartext-Password' LIMIT 1");
+            $q->execute([RD_LISTA_DEUDORES, strtolower($nombre)]);
+            if ($r = $q->fetch(PDO::FETCH_ASSOC)) {
+                $hallados['P|' . strtolower($nombre)] = ['tipo' => 'PPPOE', 'usuario' => (string) $r['username'], 'mac' => (string) $r['username'],
+                    'ip' => (string) $r['ip'], 'cfg' => ['vlan' => 'PPPoE'], 'plan' => (string) $r['perfil'], 'suspendido' => (int) $r['susp'] > 0];
+                continue;
+            }
+        }
+        $hex = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', (string) $f['mac']));
+        if (strlen($hex) !== 12) {
+            continue;
+        }
+        foreach (array_unique([0, preg_match('/^UBB[-_]TPX/i', $nombre) ? 7 : 1]) as $d) {
+            $mac = implode(':', str_split(str_pad(strtoupper(dechex(hexdec($hex) + $d)), 12, '0', STR_PAD_LEFT), 2));
+            $q = $radius->prepare("SELECT 1 FROM radcheck WHERE username = ? AND attribute = 'Auth-Type' LIMIT 1");
+            $q->execute([$mac]);
+            if ($q->fetchColumn() === false) {
+                continue;
+            }
+            $cliente = rdLeerCliente($radius, $mac);
+            foreach (rdVlans() as $vlan => $cfg) {
+                if (strpos((string) $cliente['ip'], $cfg['prefijo']) === 0) {
+                    $hallados['D|' . $mac] = ['tipo' => 'DHCP', 'mac' => $mac, 'ip' => $cliente['ip'], 'cfg' => $cfg + ['vlan' => (string) $vlan],
+                        'plan' => rdPlanVigente($radius, $mac), 'suspendido' => $cliente['lista'] === RD_LISTA_DEUDORES];
+                    break 2;
+                }
+            }
+        }
+    }
+    if (count($hallados) > 1) {
+        throw new RuntimeException("El servicio $idServicio tiene varios equipos asignados en RADIUS; no se toca para no afectar al equivocado.");
+    }
+    return $hallados ? reset($hallados) : null;
 }
 
 /** Revisa una solicitud de cambio: equipo, plan pedido (lista exacta) y si ya está aplicado. */
@@ -102,7 +162,9 @@ function avRevisarCambio(array $a, ?PDO $jam, ?PDO $radius): array
     } catch (Throwable $e) {
         return ['ok' => false, 'error' => $e->getMessage(), 'cambio' => $c];
     }
-    $destino = $c['a_prefijo'] . '_VLAN' . $eq['cfg']['vlan'];
+    $destino = ($eq['tipo'] ?? 'DHCP') === 'PPPOE'
+        ? 'pro-pppoe18-' . $c['a_prefijo']                 // perfil PPPoE del router
+        : $c['a_prefijo'] . '_VLAN' . $eq['cfg']['vlan'];
     return ['ok' => true, 'cambio' => $c, 'equipo' => $eq, 'destino' => $destino, 'aplicado' => $eq['plan'] === $destino];
 }
 
@@ -187,7 +249,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['
             if (!$rev['ok']) {
                 throw new RuntimeException($rev['error'] . ' No se cambió nada.');
             }
-            if (!$rev['aplicado']) {
+            if (!$rev['aplicado'] && ($rev['equipo']['tipo'] ?? 'DHCP') === 'PPPOE') {
+                $eq = $rev['equipo'];
+                $u = $eq['usuario'];
+                $perfil = $rev['destino'];
+                $radius->beginTransaction();
+                $radius->prepare("DELETE FROM radreply WHERE username = ? AND attribute = 'Mikrotik-Group'")->execute([$u]);
+                $radius->prepare("INSERT INTO radreply (username, attribute, op, value) VALUES (?, 'Mikrotik-Group', ':=', ?)")->execute([$u, $perfil]);
+                $radius->commit();
+                $conectado = false;
+                if (!$eq['suspendido']) {
+                    $configPp = $mikrotikConfig;
+                    $configPp['host'] = '10.0.1.6';   // router PPPoE (MKR-FSL02)
+                    $routerPp = crearClienteMikrotik($configPp);
+                    foreach ($routerPp->query((new \RouterOS\Query('/ppp/active/print', ['=.proplist=.id']))->where('name', $u))->read() as $act) {
+                        if (isset($act['.id'])) {
+                            $routerPp->query((new \RouterOS\Query('/ppp/active/remove'))->equal('.id', (string) $act['.id']))->read();
+                            $conectado = true;
+                        }
+                    }
+                }
+                rdBitacora($radius, $u, $eq['ip'], 'cambiar_plan', "PPPoE, {$eq['plan']} -> $perfil (aviso #$id, servicio {$rev['cambio']['id_servicio']})", 'PANEL');
+                rdAvisarMonitoreo($radius, 'CAMBIO_PLAN', ['usuario' => $u], "Cambio de {$eq['plan']} a $perfil", 'PANEL', $eq['ip']);
+                $mensajeOk = "Plan cambiado: $u ahora tiene $perfil. "
+                    . ($eq['suspendido'] ? 'Sigue suspendido; al reactivarlo tendrá el nuevo plan. ' : ($conectado ? 'Se reconectó con la nueva velocidad. ' : 'Tomará la nueva velocidad al conectarse. '));
+            } elseif (!$rev['aplicado']) {
                 $eq = $rev['equipo'];
                 $configRouter = $mikrotikConfig;
                 $configRouter['host'] = $eq['cfg']['router'];
@@ -201,6 +287,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['
             $rev = avRevisarCambio($aviso, $jam, $radius);
             if ($rev['ok'] && !$rev['aplicado']) {
                 throw new RuntimeException("Falta aplicar el cambio: el equipo sigue en {$rev['equipo']['plan']} y se pidió {$rev['destino']}.");
+            }
+            if (!$rev['ok'] && ($_POST['sin_aplicar'] ?? '') !== '1') {
+                throw new RuntimeException("El cambio de paquete del aviso #$id no se ha aplicado ({$rev['error']}). No se marcó.");
+            }
+            if (!$rev['ok'] && $radius instanceof PDO) {
+                rdBitacora($radius, '', '', 'aviso_sin_aplicar', "Aviso #$id de cambio de paquete marcado revisado SIN aplicar: {$rev['error']}", 'PANEL');
             }
         }
 
@@ -226,6 +318,24 @@ if (array_filter($avisos, fn ($a) => ($a['tipo'] ?? '') === AV_TIPO_CAMBIO)) {
     foreach ($avisos as $a) {
         if (($a['tipo'] ?? '') === AV_TIPO_CAMBIO) {
             $revisionAv[(int) ($a['id'] ?? 0)] = avRevisarCambio($a, $jamAv, $radiusAv);
+        }
+    }
+}
+
+// Retirados: ¿el módem sigue dado de alta en RADIUS? (seguiría teniendo internet)
+$sigueAv = [];
+if (array_filter($avisos, fn ($a) => ($a['tipo'] ?? '') === 'EQUIPO_RETIRADO')) {
+    if (!isset($radiusAv)) {
+        [$jamAv, $radiusAv] = avConexiones($dbConfig);
+    }
+    foreach ($avisos as $a) {
+        if (($a['tipo'] ?? '') === 'EQUIPO_RETIRADO') {
+            $d = avDatosEquipo($a);
+            try {
+                $sigueAv[(int) ($a['id'] ?? 0)] = avYaEnRadius($radiusAv, $d['nombre'], $d['mac']);
+            } catch (Throwable $e) {
+                error_log('UBB avisos: no se pudo revisar el retiro: ' . $e->getMessage());
+            }
         }
     }
 }
@@ -285,9 +395,9 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
                         <?php if (!empty($a['uisp_service_id'])): ?><br><small>UISP #<?= escapar((string) $a['uisp_service_id']) ?></small><?php endif; ?>
                         <br><small><?= escapar((string) ($a['cliente'] ?? '')) ?></small></td>
                     <?php if ($rev && $rev['ok']): $e = $rev['equipo']; ?>
-                        <td data-t="Equipo"><span class="mono"><?= escapar($e['mac']) ?></span><br><small class="mono"><?= escapar($e['ip']) ?> · VLAN <?= escapar($e['cfg']['vlan']) ?></small>
+                        <td data-t="Equipo"><span class="mono"><?= escapar($e['mac']) ?></span><br><small class="mono"><?= escapar($e['ip']) ?> · <?= ($e['tipo'] ?? 'DHCP') === 'PPPOE' ? 'PPPoE' : 'VLAN ' . escapar($e['cfg']['vlan']) ?></small>
                             <br><small><?= escapar($e['plan']) ?> → <b><?= escapar($rev['destino']) ?></b><?= $e['suspendido'] ? ' (suspendido)' : '' ?></small>
-                            <br><a class="tenue" href="?modulo=radius-dhcp&vlan=<?= escapar(rawurlencode($e['cfg']['vlan'])) ?>&buscar=<?= escapar(rawurlencode(strtolower($e['mac']))) ?>">Ver equipo</a></td>
+                            <br><a class="tenue" href="<?= ($e['tipo'] ?? 'DHCP') === 'PPPOE' ? '?modulo=radius-dhcp&q=' . escapar(rawurlencode($e['mac'])) : '?modulo=radius-dhcp&vlan=' . escapar(rawurlencode($e['cfg']['vlan'])) . '&buscar=' . escapar(rawurlencode(strtolower($e['mac']))) ?>">Ver equipo</a></td>
                     <?php elseif ($rev): ?>
                         <td data-t="Equipo"><span class="pill susp">No se pudo revisar</span><br><small><?= escapar($rev['error']) ?></small></td>
                     <?php else: ?>
@@ -307,14 +417,31 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
                                 <input type="hidden" name="accion" value="aplicar_cambio">
                                 <input type="hidden" name="id" value="<?= (int) ($a['id'] ?? 0) ?>">
                                 <input type="hidden" name="clave" value="">
-                                <button class="b-plan" type="submit">Aplicar cambio a <?= escapar(strtok($rev['destino'], '_')) ?></button>
+                                <button class="b-plan" type="submit">Aplicar cambio a <?= escapar((string) $rev['cambio']['a_prefijo']) ?></button>
                             </form>
                         <?php elseif ($rev && $rev['ok']): ?>
                             <span class="pill ok">Cambio aplicado</span>
+                        <?php elseif ($tipo === 'EQUIPO_RETIRADO' && !empty($sigueAv[(int) ($a['id'] ?? 0)])): ?>
+                            <a class="boton b-alerta" href="?modulo=radius-dhcp&<?= escapar(http_build_query(['q' => $sigueAv[(int) ($a['id'] ?? 0)]])) ?>" title="Sigue dado de alta en RADIUS como <?= escapar($sigueAv[(int) ($a['id'] ?? 0)]) ?>">Sigue en RADIUS →</a>
                         <?php elseif ($tipo === 'EQUIPO_RETIRADO'): ?>
-                            <span class="tenue">Revisar si hay que quitarlo de RADIUS</span>
+                            <span class="pill ok">Ya no está en RADIUS</span>
                         <?php endif; ?>
-                        <form method="post" action="?modulo=avisos" style="display:inline">
+                        <?php
+                        // Marcar revisado quita el aviso para siempre: pedir confirmación cuando quedaría algo pendiente.
+                        $idA = (int) ($a['id'] ?? 0);
+                        $riesgo = '';
+                        if ($rev && !$rev['ok']) {
+                            $riesgo = 'El cambio de paquete NO se ha aplicado (' . $rev['error'] . '). Si lo marcas, el aviso desaparece y el cliente se queda con su velocidad actual.';
+                        } elseif ($asignado && empty($listoAv[$idA])) {
+                            $riesgo = 'Este equipo todavía no está dado de alta en RADIUS. Si lo marcas, el aviso desaparece y el cliente no tendrá servicio hasta que alguien lo dé de alta.';
+                        } elseif ($tipo === 'EQUIPO_RETIRADO' && !empty($sigueAv[$idA])) {
+                            $riesgo = 'El equipo retirado sigue dado de alta en RADIUS (' . $sigueAv[$idA] . '), así que todavía puede conectarse. Revísalo antes de marcar.';
+                        }
+                        ?>
+                        <form method="post" action="?modulo=avisos" style="display:inline"<?php if ($riesgo !== ''): ?>
+                              data-confirmar="¿Marcar revisado el aviso de <?= escapar((string) ($a['codigo_servicio'] ?? '#' . $idA)) ?>?"
+                              data-detalle="<?= escapar($riesgo) ?>" data-verbo="Marcar de todos modos" data-tono="peligro"<?php endif; ?>>
+                            <?php if ($rev && !$rev['ok']): ?><input type="hidden" name="sin_aplicar" value="1"><?php endif; ?>
                             <input type="hidden" name="csrf_avisos" value="<?= escapar($csrfAv) ?>">
                             <input type="hidden" name="accion" value="revisado">
                             <input type="hidden" name="id" value="<?= (int) ($a['id'] ?? 0) ?>">
@@ -328,5 +455,5 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
         </div>
     </section>
 
-    <style>a.boton.b-listo{display:inline-block;padding:8px 14px;border-radius:9px;font-weight:600;font-size:13px;text-decoration:none;margin-right:6px;background:#1f8a57;color:#fff}[data-tema="oscuro"] a.boton.b-listo{background:#86EFAC;color:#0F2A19}a.boton.b-alta{display:inline-block;padding:8px 14px;border-radius:9px;font-weight:600;font-size:13px;text-decoration:none;margin-right:6px}</style>
+    <style>a.boton.b-listo{display:inline-block;padding:8px 14px;border-radius:9px;font-weight:600;font-size:13px;text-decoration:none;margin-right:6px;background:#1f8a57;color:#fff}[data-tema="oscuro"] a.boton.b-listo{background:#86EFAC;color:#0F2A19}a.boton.b-alerta{display:inline-block;padding:8px 14px;border-radius:9px;font-weight:600;font-size:13px;text-decoration:none;margin-right:6px;background:#b42318;color:#fff}[data-tema="oscuro"] a.boton.b-alerta{background:#FCA5A5;color:#3B0A0A}a.boton.b-alta{display:inline-block;padding:8px 14px;border-radius:9px;font-weight:600;font-size:13px;text-decoration:none;margin-right:6px}</style>
 <?php portalFin(); ?>
