@@ -124,6 +124,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $pdoRd instanceof PDO) {
             if ($ocupada = $st->fetchColumn()) {
                 throw new RuntimeException("La IP $ip ya está asignada a $ocupada.");
             }
+            if (($hermana = rdHermanaEnRadius($pdoRd, $mac)) !== '') {
+                throw new RuntimeException("Parece el mismo módem: ya está dado de alta como $hermana (la MAC de la etiqueta y la de salida difieren en 1). No se dio de alta otra vez.");
+            }
             $notaInv = avExigirInventario($mac);
             $pdoRd->beginTransaction();
             $pdoRd->prepare("INSERT INTO radcheck (username, attribute, op, value) VALUES (?, 'Auth-Type', ':=', 'Accept')")
@@ -154,10 +157,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $pdoRd instanceof PDO) {
                 throw new RuntimeException('Clave incorrecta. No se cambió nada.');
             }
             $_SESSION['clave_rd_fallos'] = 0;
+            if (($hermana = rdHermanaEnRadius($pdoRd, $mac)) !== '') {
+                throw new RuntimeException("No se pasó $mac a RADIUS: parece el mismo módem que $hermana, que ya está dado de alta.");
+            }
             $configRouter = $mikrotikConfig;
             $configRouter['host'] = $cfgRd['router'];
             $router = crearClienteMikrotik($configRouter);
             $_SESSION['flash_radius_dhcp_ok'] = rdPasarARadius($pdoRd, $router, $cfgRd, $mac, rdPlanesDisponibles($router, $vlanRd));
+        } elseif ($accion === 'eliminar_duplicado') {
+            rdExigirClave((string) ($_POST['clave'] ?? ''));
+            $st = $pdoRd->prepare("SELECT COUNT(*) FROM radacct WHERE username = ? AND acctstoptime IS NULL");
+            $st->execute([$mac]);
+            if ((int) $st->fetchColumn() > 0) {
+                throw new RuntimeException("$mac está conectado ahora; no se borra.");
+            }
+            $hermana = rdHermanaEnRadius($pdoRd, $mac);
+            $st = $pdoRd->prepare("SELECT COUNT(*) FROM radacct WHERE username = ? AND acctstoptime IS NULL");
+            $st->execute([$hermana]);
+            if ($hermana === '' || (int) $st->fetchColumn() === 0) {
+                throw new RuntimeException("Solo se borra un registro repetido cuyo módem ya se conecta con otra MAC. $mac no tiene una MAC hermana en línea; no se borró.");
+            }
+            $st = $pdoRd->prepare('SELECT attribute, op, value FROM radcheck WHERE username = ?');
+            $st->execute([$mac]);
+            $check = $st->fetchAll(PDO::FETCH_ASSOC);
+            $st = $pdoRd->prepare('SELECT attribute, op, value FROM radreply WHERE username = ?');
+            $st->execute([$mac]);
+            $reply = $st->fetchAll(PDO::FETCH_ASSOC);
+            $ipB = '';
+            foreach ($reply as $f) if ($f['attribute'] === 'Framed-IP-Address') $ipB = (string) $f['value'];
+            $detalleB = "Registro repetido: el módem se conecta como $hermana. Respaldo: "
+                . json_encode(['radcheck' => $check, 'radreply' => $reply], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $pdoRd->beginTransaction();
+            $pdoRd->prepare("INSERT INTO ubb_bitacora (mac, ip, accion, detalle, origen) VALUES (?, ?, 'eliminar_duplicado', ?, 'PANEL')")
+                ->execute([$mac, $ipB, $detalleB]);
+            $st = $pdoRd->prepare("SELECT detalle FROM ubb_bitacora WHERE mac = ? AND accion = 'eliminar_duplicado' ORDER BY fecha DESC LIMIT 1");
+            $st->execute([$mac]);
+            if ((string) $st->fetchColumn() !== $detalleB) {
+                $pdoRd->rollBack();
+                throw new RuntimeException('No se pudo guardar el respaldo en la Bitácora. No se borró nada.');
+            }
+            $pdoRd->prepare('DELETE FROM radcheck WHERE username = ?')->execute([$mac]);
+            $pdoRd->prepare('DELETE FROM radreply WHERE username = ?')->execute([$mac]);
+            $pdoRd->prepare('DELETE FROM ubb_suspensiones WHERE username = ?')->execute([$mac]);
+            $pdoRd->commit();
+            $_SESSION['flash_radius_dhcp_ok'] = "Se borró el registro repetido $mac. El cliente sigue conectado como $hermana. El respaldo quedó en la Bitácora.";
         } elseif ($accion === 'suspender' || $accion === 'reactivar') {
             rdExigirClave((string) ($_POST['clave'] ?? '')); // cortar o reactivar: pide la clave de acciones
             if (!$tablaSuspensionesRd) {
@@ -622,6 +665,8 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
             <?php if ($clientesRd === []): ?>
                 <tr><td colspan="6">No hay clientes de esta VLAN en RADIUS.</td></tr>
             <?php endif; ?>
+            <?php $enLineaPorMacRd = [];
+            foreach ($clientesRd as $cx) if (!empty($cx['sesion_desde'])) $enLineaPorMacRd[strtoupper((string) $cx['mac'])] = true; ?>
             <?php foreach ($clientesRd as $c):
                 $suspendido = $c['lista'] === RD_LISTA_DEUDORES;
                 $susp = $origenSuspRd[$c['mac']] ?? null;
@@ -630,6 +675,16 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
                 $nombreRd = $sinRel ? $c['ip'] : $c['nombre'] . ' (' . $c['ip'] . ')';
                 $idsUisp = array_values(array_unique($servicioUispRd['mac:' . strtoupper($c['mac'])] ?? $servicioUispRd['ip:' . $c['ip']] ?? []));
                 $enLinea = !empty($c['sesion_desde']);
+                $repetidoDe = '';   // sin sesión y su MAC hermana (±1, ±7) sí está en línea: es el mismo módem registrado dos veces
+                if (!$enLinea) {
+                    $hx = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', (string) $c['mac']));
+                    if (strlen($hx) === 12) {
+                        foreach ([1, -1, 7, -7] as $dd) {
+                            $hm = implode(':', str_split(str_pad(strtoupper(dechex(hexdec($hx) + $dd)), 12, '0', STR_PAD_LEFT), 2));
+                            if (!empty($enLineaPorMacRd[$hm])) { $repetidoDe = $hm; break; }
+                        }
+                    }
+                }
                 $velocidad = (int) strtok((string) $c['lista'], 'M');
                 $estados = [$suspendido ? 'susp' : 'activo', $enLinea ? 'linea' : 'fuera'];
                 if ($suspendido) $estados[] = $porUisp ? 'susp-uisp' : 'susp-panel';
@@ -657,9 +712,22 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
                             <span class="punto ok"></span>En línea <small class="bloque">desde <?= escapar(date('d/m H:i', strtotime((string) $c['sesion_desde']))) ?></small>
                         <?php else: ?>
                             <span class="punto gris"></span><span class="tenue">Sin sesión</span>
+                            <?php if ($repetidoDe !== ''): ?><small class="bloque" style="color:var(--red)">Repetido: el módem se conecta como <?= escapar($repetidoDe) ?></small><?php endif; ?>
                         <?php endif; ?>
                     </td>
                     <td><div class="acciones">
+                        <?php if ($repetidoDe !== ''): ?>
+                        <form class="inline" method="post" action="?modulo=radius-dhcp&vlan=<?= escapar($vlanRd) ?>"
+                              data-confirmar="¿Borrar el registro repetido <?= escapar($c['mac']) ?>?"
+                              data-detalle="Es el mismo módem: ya se conecta como <?= escapar($repetidoDe) ?> y este registro nunca se usa. El cliente no pierde el internet. El respaldo queda en la Bitácora."
+                              data-verbo="Borrar repetido" data-tono="peligro" data-pedir-clave="1">
+                            <input type="hidden" name="csrf_radius_dhcp" value="<?= escapar($csrfRd) ?>">
+                            <input type="hidden" name="mac" value="<?= escapar($c['mac']) ?>">
+                            <input type="hidden" name="accion" value="eliminar_duplicado">
+                            <input type="hidden" name="clave" value="">
+                            <button class="b-susp" type="submit">Borrar repetido</button>
+                        </form>
+                        <?php endif; ?>
                         <?php if (!$suspendido && count($planesRd) > 1): ?>
                         <form class="inline" method="post" action="?modulo=radius-dhcp&vlan=<?= escapar($vlanRd) ?>"
                               data-confirmar="¿Cambiar el plan de <?= escapar($nombreRd) ?>?"
@@ -766,6 +834,7 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
                     <button type="button" id="rd-buscar-modem" class="b-plan">Buscar en inventario</button>
                 </div>
                 <small class="campo-msg" id="rd-modem-msg" aria-live="polite"></small>
+                <div id="rd-mac-eleccion" style="margin-top:6px"></div>
             </div>
             <div>
                 <label for="mac">MAC del equipo (del inventario)</label>
@@ -811,11 +880,13 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
 /* Alta DHCP: la MAC se trae del inventario de la plataforma; ya no se escribe a mano. */
 (function () {
     var campo = document.getElementById('rd-modem'), boton = document.getElementById('rd-buscar-modem'),
-        msg = document.getElementById('rd-modem-msg'), mac = document.getElementById('mac');
+        msg = document.getElementById('rd-modem-msg'), mac = document.getElementById('mac'),
+        eleccion = document.getElementById('rd-mac-eleccion');
     if (!campo || !boton || !mac) return;
     function buscar() {
         var q = campo.value.trim();
         mac.value = '';
+        if (eleccion) eleccion.innerHTML = '';
         if (q === '') { msg.className = 'campo-msg mal'; msg.textContent = 'Escribe el nombre del módem o el número de servicio de UISP.'; return; }
         msg.className = 'campo-msg'; msg.textContent = 'Buscando en el inventario…';
         boton.disabled = true;
@@ -830,13 +901,28 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
                     msg.textContent = (d.nombre || 'Ese módem') + ' ya está dado de alta en RADIUS: ' + d.ya_en_radius + '. No hace falta darlo de alta otra vez.';
                     return;
                 }
-                // RADIUS necesita la MAC que ve el router: etiqueta +1 (TPX +7).
-                var usar = d.mac_router || d.mac;
+                // Casi todos los TP-Link salen con la etiqueta +1 (TPX +7); algunos (p. ej. TL-WR850N) con la misma de la etiqueta.
+                var usar = d.mac_router || d.mac, etiqueta = d.mac_etiqueta || d.mac;
                 mac.value = usar;
                 msg.className = 'campo-msg bien';
-                msg.textContent = '✓ ' + (d.nombre || 'Módem') + ' · etiqueta ' + (d.mac_etiqueta || d.mac) + ' → MAC que verá el router ' + usar
-                    + (d.cliente ? ' · ' + d.cliente : '') + (d.servicio_uisp ? ' · servicio UISP ' + d.servicio_uisp : '')
+                msg.textContent = '✓ ' + (d.nombre || 'Módem') + (d.cliente ? ' · ' + d.cliente : '') + (d.servicio_uisp ? ' · servicio UISP ' + d.servicio_uisp : '')
                     + (d.estado ? ' · ' + d.estado : '');
+                eleccion.innerHTML = '';
+                if (etiqueta && etiqueta !== usar) {
+                    [[usar, 'MAC de salida ' + usar + ' (etiqueta ' + (usar === d.mac_router ? (/TPX/i.test(d.nombre || '') ? '+7' : '+1') : '') + ') · la usual'],
+                     [etiqueta, 'MAC de la etiqueta ' + etiqueta + ' · algunos modelos, p. ej. TL-WR850N']].forEach(function (o, i) {
+                        var l = document.createElement('label'), r = document.createElement('input');
+                        r.type = 'radio'; r.name = 'rd-mac-op'; r.value = o[0]; r.checked = i === 0;
+                        r.addEventListener('change', function () { mac.value = r.value; });
+                        l.style.display = 'block'; l.style.fontWeight = 'normal';
+                        l.appendChild(r); l.appendChild(document.createTextNode(' ' + o[1]));
+                        eleccion.appendChild(l);
+                    });
+                    var nota = document.createElement('small');
+                    nota.className = 'tenue';
+                    nota.textContent = 'Si después de dar de alta el módem no se conecta, revisa con qué MAC sale y corrige.';
+                    eleccion.appendChild(nota);
+                }
             })
             .catch(function () { msg.className = 'campo-msg mal'; msg.textContent = 'No se pudo consultar el inventario. Intenta de nuevo.'; })
             .then(function () { boton.disabled = false; });

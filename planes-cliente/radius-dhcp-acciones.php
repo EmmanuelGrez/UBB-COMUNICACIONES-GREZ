@@ -766,3 +766,25 @@ function rdAvisarMonitoreo(?PDO $pdo, string $accion, array $quien, string $moti
         rdBitacora($pdo, (string) ($datos['mac'] ?? $datos['usuario'] ?? ''), $ip, 'aviso-monitoreo', "No se avisó $accion al monitoreo ($error)", $origen);
     }
 }
+
+/**
+ * MACs "hermanas" de un módem TP-Link: la de la etiqueta y la de salida suelen diferir en 1 (TPX: 7).
+ * Devuelve la primera que ya esté dada de alta en RADIUS como DHCP (distinta de $mac), o ''.
+ */
+function rdHermanaEnRadius(PDO $pdo, string $mac): string
+{
+    $hex = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', $mac));
+    if (strlen($hex) !== 12) {
+        return '';
+    }
+    $st = $pdo->prepare("SELECT username FROM radcheck WHERE username = ? AND attribute = 'Auth-Type' LIMIT 1");
+    foreach ([1, -1, 7, -7] as $d) {
+        $otra = implode(':', str_split(str_pad(strtoupper(dechex(hexdec($hex) + $d)), 12, '0', STR_PAD_LEFT), 2));
+        $st->execute([$otra]);
+        if (($u = $st->fetchColumn()) !== false) {
+            return (string) $u;
+        }
+    }
+    return '';
+}
+
