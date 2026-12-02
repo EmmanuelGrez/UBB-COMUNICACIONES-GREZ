@@ -129,6 +129,12 @@ foreach ($ids as $sid) {
     $quien = '';
     foreach ($ns as $n) {
         $k = $clave($n);
+        if (isset($ppp[$k])) {
+            $tipo = $tipo ?: 'NOMBRE PARECIDO';
+            $quien = $quien ?: 'Jamileth (corregir nombre)';
+            $det[] = "\"$n\" en RADIUS se llama {$ppp[$k]}" . (isset($activos[$k]) ? ' · CONECTADA' : '');
+            continue;
+        }
         if (isset($secretos[$k])) {
             $sec = $secretos[$k];
             $tipo = 'A LA ANTIGUA';
@@ -137,12 +143,7 @@ foreach ($ids as $sid) {
                 . ' · perfil ' . ($sec['profile'] ?? '?') . (isset($activos[$k]) ? ' · CONECTADA' : ' · no conectada');
             continue;
         }
-        if (isset($ppp[$k])) {
-            $tipo = $tipo ?: 'NOMBRE PARECIDO';
-            $quien = $quien ?: 'Jamileth (corregir nombre)';
-            $det[] = "\"$n\" en RADIUS se llama {$ppp[$k]}";
-            continue;
-        }
+
         $c = $cola($n);
         $pares = array_values(array_unique(array_merge($pppPorCola[$c] ?? [], $secPorCola[$c] ?? [])));
         if ($c !== '' && $pares && count($pares) <= 3) {
