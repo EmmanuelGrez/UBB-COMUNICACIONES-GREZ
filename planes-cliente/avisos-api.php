@@ -121,7 +121,9 @@ function avMacEtiquetaYRouter(string $mac, string $nombre): array
         return ['etiqueta' => '', 'router' => '', 'tipo' => '?'];
     }
     $fmt = fn (int $n) => implode(':', str_split(str_pad(strtoupper(dechex($n)), 12, '0', STR_PAD_LEFT), 2));
-    $paso = preg_match('/^UBB[-_]TPX/i', $nombre) ? 7 : 1;
+    // TP5 (nombre UBB-TP5 + 4 caracteres, p. ej. UBB-TP5C059): se conectan con la MAC de la etiqueta, sin sumar.
+    // TPX: etiqueta +7. Los demás TP-Link: etiqueta +1.
+    $paso = preg_match('/^UBB[-_]TP5[0-9A-F]{4}$/i', trim($nombre)) ? 0 : (preg_match('/^UBB[-_]TPX/i', $nombre) ? 7 : 1);
     $base = hexdec($hex);
     return ['etiqueta' => $fmt($base), 'router' => $fmt($base + $paso), 'tipo' => 'etiqueta'];
 }
