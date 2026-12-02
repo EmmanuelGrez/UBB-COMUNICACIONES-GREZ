@@ -38,6 +38,7 @@ $delta = function (string $a, string $b) use ($hex): ?int {   // b - a, solo si 
     $ha = $hex($a); $hb = $hex($b);
     if (strlen($ha) !== 12 || strlen($hb) !== 12) return null;
     $d = hexdec($hb) - hexdec($ha);
+    if (abs($d) === 0x10000) return $d > 0 ? 1000 : -1000;   // Ubiquiti (UAC): cambia el 4.º byte, mismo equipo
     return abs($d) <= 16 ? $d : null;
 };
 
@@ -90,7 +91,7 @@ foreach ($ppp as $p) {
     $d = $delta((string) $e['mac'], $p['mac']);
     $t = $tipo($e['nombre']);
     $regla['PPPoE'][$t][$d === null ? 'otro equipo' : $d] = ($regla['PPPoE'][$t][$d === null ? 'otro equipo' : $d] ?? 0) + 1;
-    if ($d === null || !in_array($d, [0, 1, -1, 7, -7], true)) {
+    if ($d === null || !in_array($d, [0, 1, -1, 7, -7, 1000, -1000], true)) {
         $otroEquipo[] = [$p['usuario'], $fmt(hexdec($hex($e['mac']))), $p['mac'], $e['servicios'], $p['linea'], $d];
     }
 }
@@ -119,7 +120,7 @@ foreach (['DHCP', 'PPPoE'] as $via) {
         arsort($c);
         $total = array_sum($c);
         $partes = [];
-        foreach ($c as $d => $n) $partes[] = (is_int($d) ? ($d >= 0 ? "+$d" : "$d") : $d) . ": $n (" . round($n * 100 / $total) . '%)';
+        foreach ($c as $d => $n) $partes[] = (abs((int) $d) === 1000 ? '4.º byte +1 (Ubiquiti, mismo equipo)' : (is_int($d) ? ($d >= 0 ? "+$d" : "$d") : $d)) . ": $n (" . round($n * 100 / $total) . '%)';
         printf("    %-9s %4d módems   %s\n", $t, $total, implode(' · ', $partes));
     }
 }
