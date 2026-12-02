@@ -185,8 +185,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && $pdoRd instanceof PDO) {
             $reply = $st->fetchAll(PDO::FETCH_ASSOC);
             $ipB = '';
             foreach ($reply as $f) if ($f['attribute'] === 'Framed-IP-Address') $ipB = (string) $f['value'];
-            $detalleB = "Registro repetido: el módem se conecta como $hermana. Respaldo: "
-                . json_encode(['radcheck' => $check, 'radreply' => $reply], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $detalleB = "Repetido de $hermana. Respaldo: " . rdRespaldoCorto($check, $reply);
             $pdoRd->beginTransaction();
             $pdoRd->prepare("INSERT INTO ubb_bitacora (mac, ip, accion, detalle, origen) VALUES (?, ?, 'eliminar_duplicado', ?, 'PANEL')")
                 ->execute([$mac, $ipB, $detalleB]);

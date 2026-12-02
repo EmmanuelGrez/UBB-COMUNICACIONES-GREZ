@@ -788,3 +788,17 @@ function rdHermanaEnRadius(PDO $pdo, string $mac): string
     return '';
 }
 
+/** Respaldo corto de una cuenta de RADIUS para la bitácora (cabe en la columna detalle): "IP=…; lista=…; perfil=…". */
+function rdRespaldoCorto(array $check, array $reply): string
+{
+    $partes = [];
+    foreach ($check as $f) {
+        if ($f['attribute'] === 'Cleartext-Password') $partes[] = 'PPPoE';
+        elseif ($f['attribute'] !== 'Auth-Type') $partes[] = $f['attribute'] . '=' . $f['value'];
+    }
+    foreach ($reply as $f) {
+        $nombre = ['Framed-IP-Address' => 'IP', 'Mikrotik-Address-List' => 'lista', 'Mikrotik-Group' => 'perfil'][$f['attribute']] ?? $f['attribute'];
+        $partes[] = $nombre . '=' . $f['value'];
+    }
+    return substr(implode('; ', $partes), 0, 150);
+}

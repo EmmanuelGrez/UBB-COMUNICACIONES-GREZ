@@ -299,11 +299,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['
             $ip = '';
             foreach ($reply as $f) if ($f['attribute'] === 'Framed-IP-Address') $ip = (string) $f['value'];
             $esPppoe = (bool) array_filter($check, fn ($f) => $f['attribute'] === 'Cleartext-Password');
-            $respaldo = json_encode(['radcheck' => array_map(fn ($f) => $f['attribute'] === 'Cleartext-Password' ? $f + ['value' => '(oculta)'] : $f, $check), 'radreply' => $reply],
-                JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $respaldo = rdRespaldoCorto($check, $reply);
 
             // El respaldo se guarda en la bitácora dentro de la misma transacción; si no quedó completo, no se borra nada.
-            $detalleB = "Equipo retirado de {$aviso['codigo_servicio']} (aviso #$id). Respaldo: $respaldo";
+            $detalleB = "Retirado de {$aviso['codigo_servicio']} (aviso #$id). Respaldo: $respaldo";
             $radius->beginTransaction();
             $radius->prepare("INSERT INTO ubb_bitacora (mac, ip, accion, detalle, origen) VALUES (?, ?, 'quitar_radius', ?, 'PANEL')")
                 ->execute([$u, $ip, $detalleB]);
