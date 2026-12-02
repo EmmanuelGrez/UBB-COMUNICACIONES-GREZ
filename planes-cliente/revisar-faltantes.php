@@ -15,6 +15,7 @@
  * No cambia nada: en el router solo LEE la lista de cuentas (/ppp/secret, sin contraseñas) y las sesiones activas.
  */
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
+require_once __DIR__ . '/../vendor/autoload.php';         // librería del router (RouterOS)
 require_once __DIR__ . '/radius-dhcp-acciones.php';   // rdVlans(), uispConectarRouter()
 
 $csv = in_array('--csv', $argv, true);
@@ -150,7 +151,7 @@ foreach ($ids as $sid) {
             $det[] = "\"$n\" no existe; parecidos: " . implode(', ', $pares);
             continue;
         }
-        $det[] = "\"$n\" no existe en RADIUS ni en el router";
+        $det[] = "\"$n\" no existe en RADIUS" . ($routerError === '' ? ' ni en el router' : ' (router sin revisar)') . "";
     }
     foreach ($ms as $m) {
         $det[] = 'MAC ' . $fmt(hexdec($m)) . ' no está en RADIUS';
@@ -160,6 +161,7 @@ foreach ($ids as $sid) {
     foreach (array_merge($ns, array_map(fn ($m) => $fmt(hexdec($m)), $ms)) as $x) {
         if (isset($cortadosPendientes[$clave($x)])) $det[] = "OJO: $x se cortó en Pendientes";
     }
+    if ($tipo === '' && $routerError !== '' && $ns) { $tipo = 'SIN REVISAR'; $quien = 'Volver a correr (no se leyó el router)'; }
     if ($tipo === '') { $tipo = 'NO APARECE'; $quien = 'Ingeniero (ver qué equipo tiene)'; }
     $filas[] = [$sid, $est, $s['cliente'], $tipo, implode(' | ', $det), $quien];
 }
