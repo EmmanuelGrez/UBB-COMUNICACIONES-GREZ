@@ -121,11 +121,12 @@ function avMacEtiquetaYRouter(string $mac, string $nombre): array
         return ['etiqueta' => '', 'router' => '', 'tipo' => '?'];
     }
     $fmt = fn (int $n) => implode(':', str_split(str_pad(strtoupper(dechex($n)), 12, '0', STR_PAD_LEFT), 2));
-    // TP5 (nombre UBB-TP5 + 4 caracteres, p. ej. UBB-TP5C059): se conectan con la MAC de la etiqueta, sin sumar.
-    // TPX: etiqueta +7. Los demás TP-Link: etiqueta +1.
-    $paso = preg_match('/^UBB[-_]TP5[0-9A-F]{4}$/i', trim($nombre)) ? 0 : (preg_match('/^UBB[-_]TPX/i', $nombre) ? 7 : 1);
+    // Revisado con revisar-macs.php (02/12/2026): ~95% de los módems se conectan con la MAC del inventario tal cual.
+    // Se usa esa; la otra (+1, o +7 en TPX) queda solo como opción por si el módem no conecta.
+    $paso = preg_match('/^UBB[-_]TPX/i', $nombre) ? 7 : 1;
     $base = hexdec($hex);
-    return ['etiqueta' => $fmt($base), 'router' => $fmt($base + $paso), 'tipo' => 'etiqueta'];
+    return ['etiqueta' => $fmt($base), 'router' => $fmt($base), 'alterna' => $fmt($base + $paso),
+            'paso' => $paso, 'tipo' => 'inventario'];
 }
 
 /**
@@ -142,6 +143,8 @@ function avBuscarModem(string $entrada): array
         $r['mac_etiqueta'] = $par['etiqueta'];
         $r['mac_router'] = $par['router'];
         $r['mac_tipo'] = $par['tipo'];
+        $r['mac_alterna'] = $par['alterna'] ?? '';
+        $r['mac_paso'] = $par['paso'] ?? 1;
     }
     return $r;
 }

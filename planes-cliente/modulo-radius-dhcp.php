@@ -59,7 +59,7 @@ if (isset($_GET['buscar_modem'])) {
     $resModem = avBuscarModem((string) $_GET['buscar_modem']);
     if (!empty($resModem['ok']) && $pdoRd instanceof PDO) {
         $resModem['ya_en_radius'] = '';
-        foreach (array_unique(array_filter([$resModem['mac'], $resModem['mac_router'] ?? ''])) as $cand) {
+        foreach (array_unique(array_filter([$resModem['mac'], $resModem['mac_router'] ?? '', $resModem['mac_alterna'] ?? ''])) as $cand) {
             $st = $pdoRd->prepare("SELECT r.value FROM radcheck c LEFT JOIN radreply r ON r.username = c.username AND r.attribute = 'Framed-IP-Address' WHERE c.username = ? LIMIT 1");
             $st->execute([$cand]);
             if (($ipYa = $st->fetchColumn()) !== false) {
@@ -900,16 +900,16 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
                     msg.textContent = (d.nombre || 'Ese módem') + ' ya está dado de alta en RADIUS: ' + d.ya_en_radius + '. No hace falta darlo de alta otra vez.';
                     return;
                 }
-                // Casi todos los TP-Link salen con la etiqueta +1 (TPX +7); algunos (p. ej. TL-WR850N) con la misma de la etiqueta.
-                var usar = d.mac_router || d.mac, etiqueta = d.mac_etiqueta || d.mac;
+                // Casi todos los módems se conectan con la MAC del inventario tal cual (revisado 02/12/2026).
+                var usar = d.mac_router || d.mac, alterna = d.mac_alterna || '';
                 mac.value = usar;
                 msg.className = 'campo-msg bien';
                 msg.textContent = '✓ ' + (d.nombre || 'Módem') + (d.cliente ? ' · ' + d.cliente : '') + (d.servicio_uisp ? ' · servicio UISP ' + d.servicio_uisp : '')
                     + (d.estado ? ' · ' + d.estado : '');
                 eleccion.innerHTML = '';
-                if (etiqueta && etiqueta !== usar) {
-                    [[usar, 'MAC de salida ' + usar + ' (etiqueta ' + (usar === d.mac_router ? (/TPX/i.test(d.nombre || '') ? '+7' : '+1') : '') + ') · la usual'],
-                     [etiqueta, 'MAC de la etiqueta ' + etiqueta + ' · algunos modelos, p. ej. TL-WR850N']].forEach(function (o, i) {
+                if (alterna && alterna !== usar) {
+                    [[usar, 'MAC del inventario ' + usar + ' · la usual (así se conectan casi todos)'],
+                     [alterna, 'MAC +' + (d.mac_paso || 1) + ' ' + alterna + ' · solo si con la usual no se conecta']].forEach(function (o, i) {
                         var l = document.createElement('label'), r = document.createElement('input');
                         r.type = 'radio'; r.name = 'rd-mac-op'; r.value = o[0]; r.checked = i === 0;
                         r.addEventListener('change', function () { mac.value = r.value; });
