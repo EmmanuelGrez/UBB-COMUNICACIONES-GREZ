@@ -3,8 +3,7 @@
  * Inicio de sesión del panel (usuario y contraseña propios, en lugar de la ventanita del navegador).
  *
  * Usuarios: /etc/ubb-panel/usuarios-panel.json  (se administran con: php usuarios-panel.php)
- * Mientras ese archivo no exista, el inicio de sesión queda apagado y el panel sigue igual que antes.
- * Si existe pero está vacío o no se puede leer, nadie entra (falla cerrado).
+ * Siempre pide iniciar sesión. Si el archivo no existe, está vacío o no se puede leer, nadie entra (falla cerrado).
  *
  * Cuidados: contraseña guardada con password_hash; token contra envíos falsos; 5 intentos fallidos
  * por IP bloquean 10 minutos; la sesión se renueva al entrar y vence tras 4 h sin uso (12 h máximo).
@@ -25,10 +24,10 @@ function accesoUsuarios(): array
     return is_array($d) ? $d : [];
 }
 
-/** Encendido en cuanto existe el archivo de usuarios (si queda vacío o no se puede leer, nadie entra). */
+/** Siempre encendido: sin usuarios (o sin archivo) nadie entra. Se crean con usuarios-panel.php. */
 function accesoActivo(): bool
 {
-    return is_file(ACCESO_USUARIOS);
+    return true;
 }
 
 function accesoUsuarioActual(): string
@@ -78,9 +77,6 @@ function accesoDestino(string $d): string
  */
 function accesoExigir(): void
 {
-    if (!accesoActivo()) {
-        return;   // aún no se configuró: sigue el acceso de antes
-    }
     if (isset($_GET['salir'])) {
         $_SESSION = [];
         session_destroy();

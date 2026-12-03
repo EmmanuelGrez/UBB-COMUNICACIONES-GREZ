@@ -10,7 +10,7 @@
  *   docker exec -it servidor-aviso php /var/www/html/planes-cliente/usuarios-panel.php borrar <usuario>
  *
  * La contraseña se escribe oculta (no aparece en pantalla ni queda en el historial).
- * Al crear el primer usuario se enciende el inicio de sesión del panel.
+ * El panel siempre pide iniciar sesión; sin usuarios nadie entra.
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -102,7 +102,7 @@ $usuarios = leer();
 switch ($accion) {
     case 'ver':
         if (!is_file(ARCHIVO)) {
-            echo "No hay usuarios. El inicio de sesión está APAGADO (el panel usa el acceso de antes).\n";
+            echo "No hay usuarios: nadie puede entrar al panel. Crea uno con: crear <usuario> \"<Nombre>\"\n";
             break;
         }
         if ($usuarios === []) {
@@ -128,7 +128,7 @@ switch ($accion) {
         guardar($usuarios);
         echo "Listo: usuario \"$u\" creado.\n";
         if ($primero) {
-            echo "Este es el primer usuario: el panel ya pide iniciar sesión.\n";
+            echo "Este es el primer usuario: ya puedes entrar al panel.\n";
         }
         break;
 
