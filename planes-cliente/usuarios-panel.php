@@ -70,9 +70,9 @@ function preguntarOculto(string $texto): string
 function pedirClave(): string
 {
     for ($i = 0; $i < 3; $i++) {
-        $a = preguntarOculto('Contraseña nueva (mínimo 10 caracteres): ');
-        if (strlen($a) < 10) {
-            echo "Muy corta. Usa al menos 10 caracteres (puede ser una frase).\n";
+        $a = preguntarOculto('Contraseña nueva (mínimo 8 caracteres): ');
+        if (strlen($a) < 8) {
+            echo "Muy corta. Usa al menos 8 caracteres (puede ser una frase).\n";
             continue;
         }
         $b = preguntarOculto('Escríbela otra vez: ');
