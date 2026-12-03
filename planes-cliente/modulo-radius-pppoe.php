@@ -358,7 +358,7 @@ function ppReconectar(Client $router, string $usuario): bool
     return $hubo;
 }
 
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['pp_suspender', 'pp_reactivar', 'pp_plan'], true)) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['pp_suspender', 'pp_reactivar', 'pp_plan', 'pp_quitar'], true)) {
     $accionPp = (string) $_POST['accion'];
     try {
         if (!hash_equals($csrfPp, (string) ($_POST['csrf_radius_pppoe'] ?? ''))) {
@@ -401,6 +401,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['
         $st = $pdoPp->prepare("SELECT COUNT(*) FROM radreply WHERE username = ? AND attribute = 'Mikrotik-Address-List' AND value = ?");
         $st->execute([$cli['usuario'], PP_LISTA_DEUDORES]);
         $cli['susp_radius'] = (int) $st->fetchColumn() > 0;
+        if ($accionPp === 'pp_quitar') {
+            // Borrar de RADIUS un módem viejo que ya no se usa. Solo si: está en RADIUS, no está conectado
+            // y la plataforma no lo tiene asignado a ningún servicio. Respaldo en la bitácora antes de borrar.
+            $u = $cli['usuario'];
+            if (empty($cli['radius'])) {
+                throw new RuntimeException("$u no está dado de alta en RADIUS; no hay nada que quitar.");
+            }
+            if (!empty($cli['en_linea'])) {
+                throw new RuntimeException("$u está conectado ahora: alguien lo está usando. No se quitó.");
+            }
+            $st = $pdoPp->prepare("SELECT COUNT(*) FROM radacct WHERE username = ? AND acctstoptime IS NULL");
+            $st->execute([$u]);
+            if ((int) $st->fetchColumn() > 0) {
+                throw new RuntimeException("$u tiene una sesión abierta en RADIUS. No se quitó.");
+            }
+            if (!function_exists('obtenerPDOJamileth')) {
+                throw new RuntimeException('No se pudo revisar la plataforma. No se quitó.');
+            }
+            $st = obtenerPDOJamileth()->prepare("SELECT DISTINCT a.id_servicio FROM asignaciones_equipo a JOIN equipos e ON e.id_equipo = a.id_equipo
+                                                 WHERE a.fecha_retiro IS NULL AND LOWER(TRIM(e.uisp_nombre)) = ?");
+            $st->execute([strtolower($u)]);
+            if ($asig = $st->fetchAll(PDO::FETCH_COLUMN)) {
+                throw new RuntimeException("$u está asignado al servicio " . implode(', ', $asig) . ' en la plataforma. Primero hay que registrar su retiro. No se quitó.');
+            }
+            $st = $pdoPp->prepare('SELECT attribute, op, value FROM radcheck WHERE username = ?');
+            $st->execute([$u]);
+            $check = $st->fetchAll(PDO::FETCH_ASSOC);
+            $st = $pdoPp->prepare('SELECT attribute, op, value FROM radreply WHERE username = ?');
+            $st->execute([$u]);
+            $reply = $st->fetchAll(PDO::FETCH_ASSOC);
+            $ipQ = (string) ($cli['ip'] ?? '');
+            $detalleB = 'Módem viejo quitado en Clientes PPPoE. Respaldo: ' . rdRespaldoCorto($check, $reply);
+            $pdoPp->beginTransaction();
+            $pdoPp->prepare("INSERT INTO ubb_bitacora (mac, ip, accion, detalle, origen) VALUES (?, ?, 'quitar_radius', ?, 'PANEL')")
+                ->execute([substr($u, 0, 17), $ipQ, $detalleB]);
+            $st = $pdoPp->prepare("SELECT detalle FROM ubb_bitacora WHERE mac = ? AND accion = 'quitar_radius' ORDER BY fecha DESC LIMIT 1");
+            $st->execute([substr($u, 0, 17)]);
+            if ((string) $st->fetchColumn() !== $detalleB) {
+                $pdoPp->rollBack();
+                throw new RuntimeException('No se pudo guardar el respaldo en la Bitácora. No se quitó nada.');
+            }
+            $pdoPp->prepare('DELETE FROM radcheck WHERE username = ?')->execute([$u]);
+            $pdoPp->prepare('DELETE FROM radreply WHERE username = ?')->execute([$u]);
+            $pdoPp->prepare('DELETE FROM ubb_suspensiones WHERE username = ?')->execute([$u]);
+            $pdoPp->commit();
+            $_SESSION['flash_radius_pppoe_ok'] = "Quitado de RADIUS: $u" . ($ipQ !== '' ? " ($ipQ)" : '') . '. Ya no puede conectarse. El respaldo quedó en la Bitácora.'
+                . (empty($cli['solo_radius']) ? ' Su cuenta vieja del router sigue desactivada; si quieres borrarla también, pídeselo al ingeniero.' : '');
+        } else {
         if (!$cli['migrado']) {
             throw new RuntimeException("$usuario todavía entra con su cuenta del router: cambiarlo en RADIUS no tendría efecto. Primero hay que migrarlo.");
         }
@@ -462,6 +510,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['accion'] ?? '', ['
             } else {
                 $_SESSION['flash_radius_pppoe_ok'] .= $uispPp;
             }
+        }
         }
     } catch (Throwable $e) {
         if ($pdoPp instanceof PDO && $pdoPp->inTransaction()) {
@@ -839,8 +888,23 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
                                 <input type="hidden" name="clave" value="">
                                 <button class="<?= $c['susp_radius'] ? 'b-alta' : 'b-susp' ?>" type="submit"><?= $c['susp_radius'] ? 'Reactivar' : 'Suspender' ?></button>
                             </form>
+                        <?php endif; ?>
+                        <?php if (($c['migrado'] || !empty($c['solo_radius'])) && !$c['en_linea']): ?>
+                            <form method="post" action="?modulo=radius-pppoe"
+                                  data-confirmar="¿Quitar <?= escapar($c['usuario']) ?> de RADIUS?"
+                                  data-detalle="Solo para un módem viejo o retirado que ya no se usa. Se borra de RADIUS y ya no podrá conectarse. Si la plataforma lo tiene asignado a un servicio, no se borra. El respaldo queda en la Bitácora."
+                                  data-verbo="Quitar de RADIUS" data-tono="peligro" data-pedir-clave="1">
+                                <input type="hidden" name="csrf_radius_pppoe" value="<?= escapar($csrfPp) ?>">
+                                <input type="hidden" name="accion" value="pp_quitar">
+                                <input type="hidden" name="usuario" value="<?= escapar($c['usuario']) ?>">
+                                <input type="hidden" name="clave" value="">
+                                <button class="b-susp" type="submit" title="Solo para módems viejos o retirados que ya no se conectan">Quitar de RADIUS</button>
+                            </form>
+                        <?php endif; ?>
+                        <?php if ($c['migrado']): ?>
                         <?php elseif ($c['radius']): ?>
                             <span class="tenue" title="Tiene copia en RADIUS, pero entra con la cuenta del router. Se activan al migrarlo.">Aún no migrado</span>
+
                         <?php else: ?>
                             <span class="tenue" title="Los botones se activan cuando el cliente esté migrado a RADIUS">Solo consulta</span>
                         <?php endif; ?>
