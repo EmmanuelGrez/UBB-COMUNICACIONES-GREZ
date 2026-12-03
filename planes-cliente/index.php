@@ -7,7 +7,9 @@ use RouterOS\Client;
 
 use RouterOS\Query;
 
-session_start();
+require_once __DIR__ . '/acceso.php';
+accesoIniciarSesion();
+accesoExigir();
 
 date_default_timezone_set('America/Mexico_City');
 
