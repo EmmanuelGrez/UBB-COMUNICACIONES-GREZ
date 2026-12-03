@@ -434,6 +434,7 @@ if (array_filter($avisos, fn ($a) => ($a['tipo'] ?? '') === AV_TIPO_CAMBIO)) {
 
 // Retirados: ¿el módem sigue dado de alta en RADIUS? (seguiría teniendo internet)
 $sigueAv = [];
+$reasignadoAv = [];
 if (array_filter($avisos, fn ($a) => ($a['tipo'] ?? '') === 'EQUIPO_RETIRADO')) {
     if (!isset($radiusAv)) {
         [$jamAv, $radiusAv] = avConexiones($dbConfig);
@@ -442,6 +443,21 @@ if (array_filter($avisos, fn ($a) => ($a['tipo'] ?? '') === 'EQUIPO_RETIRADO')) 
         if (($a['tipo'] ?? '') === 'EQUIPO_RETIRADO') {
             $d = avDatosEquipo($a);
             try {
+                if ($d['nombre'] === '' && $jamAv instanceof PDO) {
+                    // El aviso de retiro solo trae la MAC: el nombre (usuario PPPoE) se busca en el inventario.
+                    $hx = strtoupper(preg_replace('/[^0-9A-Fa-f]/', '', (string) $d['mac']));
+                    if (strlen($hx) === 12) {
+                        $cands = [];
+                        foreach ([0, 1, -1, 7, -7] as $dd) $cands[] = implode(':', str_split(str_pad(strtoupper(dechex(hexdec($hx) + $dd)), 12, '0', STR_PAD_LEFT), 2));
+                        $stN = $jamAv->prepare("SELECT TRIM(uisp_nombre) FROM equipos WHERE UPPER(REPLACE(TRIM(mac), '-', ':')) IN (" . implode(',', array_fill(0, count($cands), '?')) . ") AND TRIM(COALESCE(uisp_nombre,'')) <> '' LIMIT 1");
+                        $stN->execute($cands);
+                        $d['nombre'] = (string) ($stN->fetchColumn() ?: '');
+                    }
+                }
+                if ($jamAv instanceof PDO && ($ahora = avAsignadoAhora($jamAv, [$d['nombre']], [$d['mac']]))) {
+                    $reasignadoAv[(int) ($a['id'] ?? 0)] = $ahora;   // ya está en otro servicio: no se quita
+                    continue;
+                }
                 $sigueAv[(int) ($a['id'] ?? 0)] = avYaEnRadius($radiusAv, $d['nombre'], $d['mac']);
             } catch (Throwable $e) {
                 error_log('UBB avisos: no se pudo revisar el retiro: ' . $e->getMessage());
@@ -535,6 +551,8 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
                             </form>
                         <?php elseif ($rev && $rev['ok']): ?>
                             <span class="pill ok">Cambio aplicado</span>
+                        <?php elseif ($tipo === 'EQUIPO_RETIRADO' && !empty($reasignadoAv[(int) ($a['id'] ?? 0)])): ?>
+                            <span class="pill ok" title="El mismo módem ya está asignado a otro servicio: se queda en RADIUS.">Pasó a SRV-<?= escapar(implode(', SRV-', $reasignadoAv[(int) ($a['id'] ?? 0)])) ?> · no se quita</span>
                         <?php elseif ($tipo === 'EQUIPO_RETIRADO' && !empty($sigueAv[(int) ($a['id'] ?? 0)])): $uR = $sigueAv[(int) ($a['id'] ?? 0)]; ?>
                             <form method="post" action="?modulo=avisos" style="display:inline"
                                   data-confirmar="¿Quitar <?= escapar($uR) ?> de RADIUS?"
