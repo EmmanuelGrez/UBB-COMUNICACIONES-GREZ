@@ -157,6 +157,10 @@ html[data-tema="oscuro"]{color-scheme:dark;
 .tema-toggle{display:flex;align-items:center;gap:10px;width:100%;margin-top:12px;padding:11px 13px;border:1px solid rgba(255,255,255,.16);border-radius:12px;background:transparent;color:inherit;font-weight:600;font-size:13px}
 .tema-toggle:hover{background:rgba(255,255,255,.08)}
 [data-tema="oscuro"] .tema-toggle{border-color:var(--line);color:#DDD6FE}
+.sidebar-sesion{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px;padding:10px 13px;border-radius:12px;background:rgba(255,255,255,.06);font-size:13px}
+.sidebar-sesion-nombre{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sidebar-salir{color:inherit;opacity:.8;font-weight:600;text-decoration:underline;text-underline-offset:3px;white-space:nowrap}
+.sidebar-salir:hover{opacity:1}
 @media(max-width:900px){.tema-toggle{width:auto;margin:0;white-space:nowrap;flex:0 0 auto}}
 CSS;
 }
@@ -181,6 +185,18 @@ function portalTemaBoton(): string
         . 'document.documentElement.setAttribute("data-tema",n);try{localStorage.setItem("ubb-tema",n);}catch(e){}pintar();});pintar();})();</script>';
 }
 
+/** Quién entró y botón para salir (solo cuando el inicio de sesión está activo). */
+function portalSesion(): string
+{
+    $nombre = (string) ($_SESSION['panel_nombre'] ?? '');
+    if ($nombre === '') {
+        return '';
+    }
+    return '<div class="sidebar-sesion"><span class="sidebar-sesion-nombre" title="Sesión iniciada">'
+        . htmlspecialchars($nombre, ENT_QUOTES, 'UTF-8') . '</span>'
+        . '<a class="sidebar-salir" href="?salir=1">Cerrar sesión</a></div>';
+}
+
 /** Barra lateral con el menú. $estado opcional: ['MikroTik' => true/false, 'RADIUS' => true/false]. */
 function portalMenu(string $moduloActual, array $estado = []): string
 {
@@ -198,7 +214,7 @@ function portalMenu(string $moduloActual, array $estado = []): string
         . portalEnlace('avisos', $moduloActual, '✉', 'Avisos de equipos')
         . portalEnlace('bitacora', $moduloActual, '☰', 'Bitácora')
         . '</div>'
-        . '</nav>' . portalTemaBoton();
+        . '</nav>' . portalTemaBoton() . portalSesion();
     if ($estado !== []) {
         $h .= '<div class="sidebar-spacer"></div><div class="sidebar-status"><div class="sidebar-status-title">Estado de conexiones</div>';
         foreach ($estado as $nombre => $ok) {
