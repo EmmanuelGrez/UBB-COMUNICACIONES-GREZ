@@ -198,7 +198,7 @@ body{margin:0;min-height:100vh;display:grid;place-items:center;padding:32px;back
   background:var(--surface);border-radius:28px;overflow:hidden;box-shadow:0 30px 70px -30px var(--sombra)}
 
 /* Ilustración con curva */
-.escena{position:relative;overflow:hidden;background:#3B1D63}
+.escena{position:relative;overflow:hidden;background:#3A1D63}
 .escena > svg.dibujo{position:absolute;inset:0;width:100%;height:100%}
 .curva{position:absolute;top:0;right:-1px;height:100%;width:130px}
 .curva path,.curva-abajo path{fill:var(--surface)}
@@ -248,7 +248,15 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px color-m
   .marca{margin-bottom:22px}
   h1{font-size:26px}
 }
+.capa{transition:transform .6s cubic-bezier(.2,.7,.2,1);will-change:transform}
+.ventana{opacity:.55;transition:opacity .25s}
+.ventana.encendida{opacity:1;filter:drop-shadow(0 0 6px #FFD27A)}
 @media (prefers-reduced-motion:no-preference){
+  .estrellas circle{animation:brillo 3s ease-in-out infinite}
+  .estrellas circle:nth-child(2n){animation-delay:1.1s}.estrellas circle:nth-child(3n){animation-delay:2s}
+  @keyframes brillo{0%,100%{opacity:.25}50%{opacity:1}}
+  .foco{animation:foco 1.6s ease-in-out infinite}
+  @keyframes foco{0%,100%{opacity:1}50%{opacity:.35}}
   .senal{animation:pulso 3.2s ease-out infinite}
   .senal.d2{animation-delay:.5s}.senal.d3{animation-delay:1s}
   @keyframes pulso{0%{opacity:0}30%{opacity:.75}100%{opacity:0}}
@@ -265,12 +273,13 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px color-m
         </linearGradient>
         <radialGradient id="sol" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFF1F8"/><stop offset=".6" stop-color="#FAD3EC" stop-opacity=".9"/><stop offset="1" stop-color="#FAD3EC" stop-opacity="0"/></radialGradient>
       </defs>
-      <rect width="600" height="640" fill="url(#cielo)"/>
-      <g fill="#fff" opacity=".7"><circle cx="70" cy="60" r="1.6"/><circle cx="150" cy="110" r="1.2"/><circle cx="420" cy="70" r="1.5"/><circle cx="520" cy="130" r="1.1"/><circle cx="330" cy="40" r="1.3"/><circle cx="40" cy="190" r="1"/><circle cx="560" cy="40" r="1.4"/></g>
-      <circle cx="430" cy="350" r="120" fill="url(#sol)"/>
-      <circle cx="430" cy="350" r="56" fill="#FFF3FA" opacity=".95"/>
-      <path d="M0 430 C90 380 170 400 250 420 C340 445 420 380 600 400 V640 H0Z" fill="#9A5BCB" opacity=".75"/>
-      <path d="M0 480 C120 440 210 470 300 470 C400 470 470 430 600 455 V640 H0Z" fill="#6A3A9E"/>
+      <rect x="-60" y="-40" width="720" height="760" fill="url(#cielo)"/>
+      <g class="capa" data-p="3"><g class="estrellas" fill="#fff" opacity=".7"><circle cx="70" cy="60" r="1.6"/><circle cx="150" cy="110" r="1.2"/><circle cx="420" cy="70" r="1.5"/><circle cx="520" cy="130" r="1.1"/><circle cx="330" cy="40" r="1.3"/><circle cx="40" cy="190" r="1"/><circle cx="560" cy="40" r="1.4"/></g></g>
+      <g class="capa" data-p="6"><circle cx="430" cy="350" r="120" fill="url(#sol)"/>
+      <circle cx="430" cy="350" r="56" fill="#FFF3FA" opacity=".95"/></g>
+      <g class="capa" data-p="10"><path d="M-60 430 L0 430 C90 380 170 400 250 420 C340 445 420 380 600 400 V720 H-60Z" fill="#9A5BCB" opacity=".75"/>
+      <path d="M-60 480 L0 480 C120 440 210 470 300 470 C400 470 470 430 600 455 V720 H-60Z" fill="#6A3A9E"/></g>
+      <g class="capa" data-p="16">
       <g stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round">
         <path class="senal" d="M222 150 A42 42 0 0 1 222 210" opacity=".6"/><path class="senal d2" d="M206 132 A66 66 0 0 1 206 228" opacity=".45"/><path class="senal d3" d="M190 114 A90 90 0 0 1 190 246" opacity=".3"/>
         <path class="senal" d="M278 150 A42 42 0 0 0 278 210" opacity=".6"/><path class="senal d2" d="M294 132 A66 66 0 0 0 294 228" opacity=".45"/><path class="senal d3" d="M310 114 A90 90 0 0 0 310 246" opacity=".3"/>
@@ -284,17 +293,20 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px color-m
       <rect x="236" y="182" width="28" height="12" rx="2" fill="#2A1450"/>
       <rect x="228" y="200" width="7" height="22" rx="2" fill="#2A1450"/><rect x="265" y="200" width="7" height="22" rx="2" fill="#2A1450"/>
       <line x1="250" y1="182" x2="250" y2="150" stroke="#2A1450" stroke-width="3"/>
-      <circle cx="250" cy="148" r="5" fill="#FF5C8A"/><circle cx="250" cy="148" r="11" fill="#FF5C8A" opacity=".25"/>
+      <circle class="foco" cx="250" cy="148" r="5" fill="#FF5C8A"/><circle cx="250" cy="148" r="11" fill="#FF5C8A" opacity=".25"/>
       <g stroke="#fff" stroke-width="1.6" stroke-dasharray="2 7" stroke-linecap="round" fill="none" opacity=".55">
-        <path d="M250 160 Q140 300 95 505"/><path d="M250 160 Q360 330 395 515"/><path d="M250 160 Q470 260 520 495"/>
+        <path class="ruta" data-v="v1" d="M250 160 Q140 300 95 505"/><path class="ruta" data-v="v4" d="M250 160 Q195 340 170 528"/>
+        <path class="ruta" data-v="v2" d="M250 160 Q360 330 395 515"/><path class="ruta" data-v="v3" d="M250 160 Q470 260 520 495"/>
       </g>
-      <path d="M0 540 C110 505 220 530 320 525 C430 520 500 490 600 505 V640 H0Z" fill="#3A1D63"/>
+      <path d="M-60 540 L0 540 C110 505 220 530 320 525 C430 520 500 490 600 505 V720 H-60Z" fill="#3A1D63"/>
       <g fill="#24113F">
         <path d="M70 520 L95 498 L120 520 V545 H70Z"/><path d="M370 530 L395 508 L420 530 V556 H370Z"/><path d="M495 512 L520 490 L545 512 V538 H495Z"/>
         <path d="M150 548 L170 530 L190 548 V568 H150Z"/>
       </g>
-      <g fill="#FFD27A"><rect x="88" y="524" width="10" height="10" rx="1.5"/><rect x="388" y="534" width="10" height="10" rx="1.5"/><rect x="513" y="516" width="10" height="10" rx="1.5"/><rect x="165" y="551" width="9" height="9" rx="1.5"/></g>
+      <g fill="#FFD27A"><rect class="ventana" id="v1" x="88" y="524" width="10" height="10" rx="1.5"/><rect class="ventana" id="v2" x="388" y="534" width="10" height="10" rx="1.5"/><rect class="ventana" id="v3" x="513" y="516" width="10" height="10" rx="1.5"/><rect class="ventana" id="v4" x="165" y="551" width="9" height="9" rx="1.5"/></g>
+      <g id="paquetes"></g>
       <g fill="#2A1450"><circle cx="40" cy="545" r="16"/><rect x="38" y="545" width="4" height="18"/><circle cx="460" cy="540" r="13"/><rect x="458" y="540" width="4" height="16"/><circle cx="575" cy="525" r="18"/></g>
+      </g>
     </svg>
     <svg class="curva" viewBox="0 0 130 640" preserveAspectRatio="none"><path d="M130 0 H78 C30 110 22 210 62 320 C102 430 96 530 46 640 H130Z"/></svg>
     <svg class="curva-abajo" viewBox="0 0 400 56" preserveAspectRatio="none"><path d="M0 56 V30 C80 0 150 52 230 32 C300 14 350 6 400 22 V56Z"/></svg>
@@ -349,6 +361,45 @@ input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px color-m
   function revisarMayus(e) { if (e.getModifierState) may.style.display = e.getModifierState('CapsLock') ? 'block' : 'none'; }
   c.addEventListener('keyup', revisarMayus);
   c.addEventListener('keydown', revisarMayus);
+  // ---- Movimiento de la ilustración ----
+  var quieto = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var ns = 'http://www.w3.org/2000/svg', grupo = document.getElementById('paquetes'),
+      rutas = [].slice.call(document.querySelectorAll('.ruta')), enVuelo = 0;
+  function enviarPaquete(ruta) {
+    if (quieto || !grupo || enVuelo > 14) return;
+    ruta = ruta || rutas[Math.floor(Math.random() * rutas.length)];
+    var largo = ruta.getTotalLength(), dur = 1400 + Math.random() * 700, ini = null;
+    var halo = document.createElementNS(ns, 'circle'), p = document.createElementNS(ns, 'circle');
+    halo.setAttribute('r', '9'); halo.setAttribute('fill', '#FFD27A'); halo.setAttribute('opacity', '.25');
+    p.setAttribute('r', '3.5'); p.setAttribute('fill', '#FFF4D6');
+    grupo.appendChild(halo); grupo.appendChild(p); enVuelo++;
+    function paso(t) {
+      if (ini === null) ini = t;
+      var k = Math.min((t - ini) / dur, 1), suave = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      var pt = ruta.getPointAtLength(suave * largo);
+      p.setAttribute('cx', pt.x); p.setAttribute('cy', pt.y); halo.setAttribute('cx', pt.x); halo.setAttribute('cy', pt.y);
+      if (k < 1) { requestAnimationFrame(paso); return; }
+      grupo.removeChild(p); grupo.removeChild(halo); enVuelo--;
+      var v = document.getElementById(ruta.getAttribute('data-v'));
+      if (v) { v.classList.add('encendida'); setTimeout(function () { v.classList.remove('encendida'); }, 700); }
+    }
+    requestAnimationFrame(paso);
+  }
+  if (!quieto && rutas.length) {
+    setInterval(function () { if (!document.hidden) enviarPaquete(); }, 900);
+    // Cada tecla que escribes manda un paquete
+    [u, c].forEach(function (el) { el.addEventListener('input', function () { enviarPaquete(); }); });
+    // Profundidad: el paisaje sigue un poco al mouse
+    var escena = document.querySelector('.escena'), capas = [].slice.call(document.querySelectorAll('.capa'));
+    document.addEventListener('pointermove', function (ev) {
+      if (ev.pointerType !== 'mouse') return;
+      var r = escena.getBoundingClientRect(), x = (ev.clientX - (r.left + r.width / 2)) / window.innerWidth,
+          y = (ev.clientY - (r.top + r.height / 2)) / window.innerHeight;
+      capas.forEach(function (g) { var d = +g.getAttribute('data-p');
+        g.style.transform = 'translate(' + (-x * d).toFixed(1) + 'px,' + (-y * d * .6).toFixed(1) + 'px)'; });
+    });
+  }
+
   f.addEventListener('submit', function (e) {
     if (u.value.trim() === '' || c.value === '') { e.preventDefault(); (u.value.trim() === '' ? u : c).focus(); return; }
     b.disabled = true; b.textContent = 'Entrando…';
