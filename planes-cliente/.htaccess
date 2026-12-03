@@ -1,12 +1,18 @@
 
-# --- UBB: acceso solo con usuario y contraseña ---
-AuthType Basic
-AuthName "Panel UBB Comunicaciones"
-AuthUserFile /var/www/html/.htpasswd-panel
-Require valid-user
+# --- UBB: acceso al panel ---
+# La entrada la cuida la pantalla "Entrar al panel" (acceso.php), con usuarios de
+# /etc/ubb-panel/usuarios-panel.json. Ya no se usa la ventanita del navegador (.htpasswd-panel).
 
-# --- UBB: acceso solo con usuario y contraseña ---
-AuthType Basic
-AuthName "Panel UBB Comunicaciones"
-AuthUserFile /var/www/html/.htpasswd-panel
-Require valid-user
+# Desde el navegador solo se abre index.php (y el logo). Los demás .php se usan
+# desde la terminal o los incluye index.php: no deben abrirse directo por web.
+<FilesMatch "\.php$">
+    Require all denied
+</FilesMatch>
+<Files "index.php">
+    Require all granted
+</Files>
+
+# Archivos sueltos que no deben descargarse
+<FilesMatch "(?i)\.(json|csv|tsv|txt|log|bak|sql|sh|md)$">
+    Require all denied
+</FilesMatch>
