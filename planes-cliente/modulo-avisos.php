@@ -25,6 +25,19 @@ if (!is_string($csrfAv) || $csrfAv === '') {
     $_SESSION['csrf_avisos'] = $csrfAv;
 }
 
+/** Número de servicio de un aviso (campo id_servicio, "SRV-1398" o el texto del mensaje). 0 si no se encuentra. */
+function avIdServicio(array $a): int
+{
+    $id = (int) ($a['id_servicio'] ?? 0);
+    if ($id <= 0 && preg_match('/^\s*SRV-?\s*(\d+)\s*$/i', (string) ($a['codigo_servicio'] ?? ''), $m)) {
+        $id = (int) $m[1];
+    }
+    if ($id <= 0 && preg_match('/servicio\s*(?:#|SRV-?)\s*(\d+)/iu', (string) ($a['mensaje'] ?? ''), $m)) {
+        $id = (int) $m[1];
+    }
+    return $id;
+}
+
 /** Datos de una solicitud de cambio: servicio, planes de / a (nombre y Mbps). Null si no se entiende. */
 function avDatosCambio(array $a): ?array
 {
@@ -468,6 +481,7 @@ if (array_filter($avisos, fn ($a) => ($a['tipo'] ?? '') === 'EQUIPO_RETIRADO')) 
 
 // Asignados que ya se dieron de alta en RADIUS: el botón cambia a "Listo".
 $listoAv = [];
+$extraAv = [];   // equipos extra (ONT) de servicios que ya tienen su módem en RADIUS
 if (array_filter($avisos, fn ($a) => in_array($a['tipo'] ?? '', ['EQUIPO_ASIGNADO', 'EQUIPO_CAMBIADO'], true))) {
     if (!isset($radiusAv)) {
         [$jamAv, $radiusAv] = avConexiones($dbConfig);
@@ -477,6 +491,19 @@ if (array_filter($avisos, fn ($a) => in_array($a['tipo'] ?? '', ['EQUIPO_ASIGNAD
             $d = avDatosEquipo($a);
             try {
                 $listoAv[(int) ($a['id'] ?? 0)] = avYaEnRadius($radiusAv, $d['nombre'], $d['mac']);
+                // Equipo sin nombre de módem UBB (ej. ONT de fibra) en un servicio que YA tiene su módem en RADIUS:
+                // es un equipo extra, no necesita cuenta. (El ingeniero confirmó: con el módem es suficiente.)
+                if (empty($listoAv[(int) ($a['id'] ?? 0)]) && !preg_match('/^(UBB|UAC)[-_]/i', $d['nombre'])
+                    && $jamAv instanceof PDO && ($idS = avIdServicio($a)) > 0) {
+                    try {
+                        $modem = avEquipoPorAsignacion($jamAv, $radiusAv, $idS);
+                        if ($modem !== null) {
+                            $extraAv[(int) ($a['id'] ?? 0)] = (string) ($modem['usuario'] ?? $modem['mac']);
+                        }
+                    } catch (Throwable $e) {
+                        // Varios equipos en RADIUS u otro problema: no se supone nada, queda el botón normal.
+                    }
+                }
             } catch (Throwable $e) {
                 error_log('UBB avisos: no se pudo revisar el alta: ' . $e->getMessage());
             }
@@ -536,6 +563,8 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
                             <span class="pill gris" title="Las antenas son solo el enlace de radio; en RADIUS va el módem del cliente.">Antena · no va en RADIUS</span>
                         <?php elseif ($asignado && !empty($listoAv[(int) ($a['id'] ?? 0)])): ?>
                             <a class="boton b-listo" href="?modulo=radius-dhcp&<?= escapar(http_build_query(['q' => $listoAv[(int) ($a['id'] ?? 0)]])) ?>" title="Ya está dado de alta en RADIUS como <?= escapar($listoAv[(int) ($a['id'] ?? 0)]) ?>">Listo →</a>
+                        <?php elseif ($asignado && !empty($extraAv[(int) ($a['id'] ?? 0)])): ?>
+                            <span class="pill gris" title="Las ONT de fibra solo pasan la señal: la cuenta PPPoE la tiene el módem WiFi. Solo marca revisado.">Equipo extra (ONT) · el servicio ya tiene su módem <?= escapar($extraAv[(int) ($a['id'] ?? 0)]) ?> en RADIUS</span>
                         <?php elseif ($asignado && $eq['mac'] !== ''): ?>
                             <a class="boton b-alta" href="?modulo=radius-pppoe&<?= escapar(http_build_query(['alta_modem' => $eq['nombre'] !== '' ? $eq['nombre'] : $eq['mac']])) ?>#pp-alta">Dar de alta PPPoE</a>
                         <?php elseif ($bloqueado): ?>
@@ -574,7 +603,7 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
                         $riesgo = '';
                         if ($rev && !$rev['ok']) {
                             $riesgo = 'El cambio de paquete NO se ha aplicado (' . $rev['error'] . '). Si lo marcas, el aviso desaparece y el cliente se queda con su velocidad actual.';
-                        } elseif ($asignado && !$esAntena && empty($listoAv[$idA])) {
+                        } elseif ($asignado && !$esAntena && empty($listoAv[$idA]) && empty($extraAv[$idA])) {
                             $riesgo = 'Este equipo todavía no está dado de alta en RADIUS. Si lo marcas, el aviso desaparece y el cliente no tendrá servicio hasta que alguien lo dé de alta.';
                         } elseif ($tipo === 'EQUIPO_RETIRADO' && !empty($sigueAv[$idA])) {
                             $riesgo = 'El equipo retirado sigue dado de alta en RADIUS (' . $sigueAv[$idA] . '), así que todavía puede conectarse. Revísalo antes de marcar.';
