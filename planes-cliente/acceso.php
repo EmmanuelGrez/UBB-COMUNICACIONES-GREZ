@@ -53,7 +53,9 @@ function accesoIniciarSesion(): void
     } elseif (is_dir($dir)) {
         error_log('UBB panel: no se puede escribir en ' . $dir . '; se usa la carpeta de sesiones normal');
     }
-    session_name('ubb_panel');
+    // Nombre distinto en http y https: si el navegador ya tiene la cookie "segura" (de https),
+    // no deja que http la reemplace, y la sesión nunca se guardaría.
+    session_name($https ? 'ubb_panel_s' : 'ubb_panel');
     session_start();
 }
 
