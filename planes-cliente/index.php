@@ -565,6 +565,17 @@ function obtenerAsignacionesModems(PDO $pdoJamileth): array
 }
 
 /**
+ * Etiqueta para un cliente/servicio que solo se encontró en la tabla vieja (integracion_winbox),
+ * es decir, su módem no tiene asignación vigente en el inventario de la plataforma.
+ */
+function etiquetaTablaVieja(): string
+{
+    return '<small class="bloque etq-vieja-linea"><span class="etq-vieja" title="Este cliente y servicio salen de la tabla vieja de la plataforma (integracion_winbox), '
+        . 'porque el módem no tiene asignación en el inventario. Puede estar desactualizado: pide que se asigne el módem al servicio correcto.">De la tabla vieja</span> '
+        . 'Sin asignación en el inventario; puede estar desactualizado.</small>';
+}
+
+/**
  * Cuenta PPPoE -> servicio y cliente según la plataforma de Jamileth (solo RELACIONADO, solo lectura).
  * Si una cuenta aparece en varios servicios, 'servicio' trae todos separados por coma.
  */
@@ -582,11 +593,12 @@ function obtenerServiciosPppoe(PDO $pdoJamileth): array
         $cuenta = (string) $f['cuenta'];
         $mapa[$cuenta]['servicios'][(string) $f['id_servicio']] = true;
         $mapa[$cuenta]['nombre'] = $mapa[$cuenta]['nombre'] ?? (string) $f['nombre'];
+        $mapa[$cuenta]['vieja'] = true;   // viene de la tabla vieja (integracion_winbox)
     }
     // La asignación del inventario manda: es lo que Jamileth asigna y se ve al momento.
     try {
         foreach (obtenerAsignacionesModems($pdoJamileth)['nombre'] as $cuenta => $a) {
-            $mapa[$cuenta] = ['servicios' => [$a['id_servicio'] => true], 'nombre' => $a['nombre_cliente']];
+            $mapa[$cuenta] = ['servicios' => [$a['id_servicio'] => true], 'nombre' => $a['nombre_cliente'], 'vieja' => false];
         }
     } catch (Throwable $e) {
         error_log('UBB panel: sin asignaciones del inventario: ' . $e->getMessage());

@@ -297,6 +297,7 @@ if ($pdoRd instanceof PDO) {
             $c['nombre'] = $asg ? $asg['nombre_cliente'] : ($rel['nombre_cliente'] ?? '');
             $c['servicio'] = $asg ? $asg['id_servicio'] : (string) ($rel['id_servicio'] ?? '');
             $c['modem'] = ($asg && $asg['modem'] !== '') ? $asg['modem'] : (string) ($rel['hostname'] ?? '');
+            $c['vieja'] = !$asg && ($rel['nombre_cliente'] ?? '') !== '';   // solo está en la tabla vieja
         }
         unset($c);
         ordenarPorServicio($clientesRd, fn ($c) => $c['servicio'] ?? '');   // servicios del menor al mayor
@@ -449,6 +450,7 @@ if ($qRd !== '' && $pdoRd instanceof PDO) {
             $nombresQ = [];
             $serviciosQ = [];
             $serviciosPpQ = [];
+            $viejaQ = [];
             try {
                 $serviciosPpQ = obtenerServiciosPppoe(obtenerPDOJamileth());
             } catch (Throwable $e) {
@@ -460,6 +462,7 @@ if ($qRd !== '' && $pdoRd instanceof PDO) {
                     if ($macRel !== '' && ($rel['nombre_cliente'] ?? '') !== '') {
                         $nombresQ[$macRel] = (string) $rel['nombre_cliente'];
                         $serviciosQ[$macRel] = (string) ($rel['id_servicio'] ?? '');
+                        $viejaQ[$macRel] = true;
                     }
                 }
             } catch (Throwable $e) {
@@ -470,6 +473,7 @@ if ($qRd !== '' && $pdoRd instanceof PDO) {
                     if ($a['nombre_cliente'] !== '') {
                         $nombresQ[$macAs] = $a['nombre_cliente'];   // la asignación del inventario manda
                         $serviciosQ[$macAs] = $a['id_servicio'];
+                        unset($viejaQ[$macAs]);
                     }
                 }
             } catch (Throwable $e) {
@@ -510,7 +514,7 @@ if ($qRd !== '' && $pdoRd instanceof PDO) {
                     || ($servicioF !== '' && trim($aguja) === $servicioF)
                     || (strlen($agujaMac) >= 4 && strpos(strtolower(str_replace(':', '', $macF)), $agujaMac) !== false);
                 if ($coincide) {
-                    $resultadosQ[] = $f + ['vlan' => $vlanF, 'nombre' => $nombreF, 'servicio' => $servicioF, 'modem' => $modemF];
+                    $resultadosQ[] = $f + ['vlan' => $vlanF, 'nombre' => $nombreF, 'servicio' => $servicioF, 'modem' => $modemF, 'vieja' => isset($viejaQ[$macF])];
                 }
                 if (count($resultadosQ) >= 100) break;
             }
@@ -528,6 +532,7 @@ if ($qRd !== '' && $pdoRd instanceof PDO) {
                 $relPp = $serviciosPpQ[strtolower((string) $f['usuario'])] ?? null;
                 $f['servicio'] = (string) ($relPp['servicio'] ?? '');
                 $f['nombre'] = (string) ($relPp['nombre'] ?? '');
+                $f['vieja'] = !empty($relPp['vieja']);
                 if ($contieneQ($f['usuario'] . ' ' . $f['ip'] . ' ' . $f['nombre'])
                     || ($f['servicio'] !== '' && in_array(trim($aguja), array_map('trim', explode(',', $f['servicio'])), true))) {
                     $resultadosPpQ[] = $f;
@@ -586,7 +591,7 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
                         <td data-t="Tipo">PPPoE</td>
                         <td data-t="IP" class="mono"><b><?= escapar((string) $r['ip']) ?></b></td>
                         <td data-t="Usuario" class="mono"><?= escapar($r['usuario']) ?></td>
-                        <td data-t="Cliente"><?= $r['nombre'] !== '' ? escapar($r['nombre']) . '<small class="bloque">Servicio ' . escapar($r['servicio']) . '</small>' : '<span class="tenue">— sin relación —</span>' ?></td>
+                        <td data-t="Cliente"><?= $r['nombre'] !== '' ? escapar($r['nombre']) . '<small class="bloque">Servicio ' . escapar($r['servicio']) . '</small>' . (!empty($r['vieja']) ? etiquetaTablaVieja() : '') : '<span class="tenue">— sin relación —</span>' ?></td>
                         <td data-t="Perfil" class="mono"><?= escapar((string) $r['perfil']) ?></td>
                         <td data-t="Estado"><span class="pill <?= $suspR ? 'acc-suspender' : 'plan' ?>"><?= $suspR ? 'Suspendido' : 'Activo' ?></span></td>
                         <td><a class="b-sec" href="?modulo=radius-pppoe&buscar=<?= escapar(rawurlencode($r['usuario'])) ?>">Abrir</a></td>
@@ -604,7 +609,7 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
                         <td data-t="VLAN"><?= escapar($r['vlan']) ?></td>
                         <td data-t="IP" class="mono"><b><?= escapar($r['ip']) ?></b></td>
                         <td data-t="MAC" class="mono"><?= escapar($r['mac']) ?><?php if ($r['modem'] !== ''): ?><small class="bloque"><?= escapar($r['modem']) ?></small><?php endif; ?></td>
-                        <td data-t="Cliente"><?= $r['nombre'] !== '' ? escapar($r['nombre']) . (($r['servicio'] ?? '') !== '' ? '<small class="bloque">Servicio ' . escapar($r['servicio']) . '</small>' : '') : '<span class="tenue">— sin relación —</span>' ?></td>
+                        <td data-t="Cliente"><?= $r['nombre'] !== '' ? escapar($r['nombre']) . (($r['servicio'] ?? '') !== '' ? '<small class="bloque">Servicio ' . escapar($r['servicio']) . '</small>' : '') . (!empty($r['vieja']) ? etiquetaTablaVieja() : '') : '<span class="tenue">— sin relación —</span>' ?></td>
                         <td data-t="Estado"><span class="pill <?= $suspR ? 'acc-suspender' : 'plan' ?>"><?= $suspR ? 'Suspendido' : escapar(strtok((string) $r['lista'], '_') ?: '—') ?></span></td>
                         <td data-t="Sesión"><?= (int) $r['en_linea'] === 1 ? 'En línea' : '<span class="tenue">Sin sesión</span>' ?></td>
                         <td><a class="b-sec" href="?modulo=radius-dhcp&vlan=<?= escapar(rawurlencode($r['vlan'])) ?>&buscar=<?= escapar(rawurlencode(strtolower($r['mac']))) ?>">Abrir</a></td>
@@ -696,6 +701,7 @@ portalInicio('Clientes DHCP en RADIUS', 'IP fija, plan y suspensión de cada cli
                     <td data-t="MAC" class="mono"><?= escapar($c['mac']) ?><?php if ($modemC !== ''): ?><small class="bloque"><?= escapar($modemC) ?></small><?php endif; ?></td>
                     <td data-t="Cliente"><?= $sinRel ? '<span class="tenue">— sin relación —</span>' : escapar($c['nombre']) ?>
                         <?php if (($c['servicio'] ?? '') !== ''): ?><small class="bloque"><b>Servicio <?= escapar($c['servicio']) ?></b></small><?php endif; ?>
+                        <?= !empty($c['vieja']) ? etiquetaTablaVieja() : '' ?>
                         <?php if (count($idsUisp) === 1): ?><small class="bloque">UISP servicio #<?= (int) $idsUisp[0] ?></small>
                         <?php elseif (count($idsUisp) > 1): ?><small class="bloque" style="color:var(--red)">UISP: varios servicios (#<?= escapar(implode(', #', $idsUisp)) ?>)</small><?php endif; ?></td>
                     <td data-t="Estado">
