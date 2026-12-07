@@ -837,7 +837,7 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
                     data-estado="<?= escapar(implode(' ', $estados)) ?>" data-plan="<?= escapar($c['plan']) ?>">
                     <td data-t="IP" class="mono"><?= escapar($c['ip']) ?></td>
                     <td data-t="Usuario"><b><?= escapar($c['usuario']) ?></b>
-                        <?php if ($relPp): ?><small class="bloque"><?= escapar($relPp['nombre']) ?> · <b>Servicio <?= escapar($relPp['servicio']) ?></b></small>
+                        <?php if ($relPp): ?><small class="bloque"><?= escapar($relPp['nombre']) ?> · <b>Servicio <?= escapar($relPp['servicio']) ?></b></small><?= !empty($relPp['vieja']) ? etiquetaTablaVieja() : '' ?>
                         <?php else: ?><small class="bloque tenue">— sin relación —</small><?php endif; ?>
                         <?php if ($c['comentario'] !== ''): ?><br><small><?= escapar($c['comentario']) ?></small><?php endif; ?></td>
                     <td data-t="Plan"><?= escapar($c['plan']) ?><br><small class="mono"><?= escapar($c['perfil']) ?></small></td>

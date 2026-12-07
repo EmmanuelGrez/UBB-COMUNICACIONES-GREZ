@@ -296,6 +296,9 @@ tbody tr:hover{background:var(--surface-soft)}
 .mono{font-family:"JetBrains Mono",ui-monospace,"Cascadia Mono",Consolas,monospace;font-size:13px}
 .tenue{color:#958ea3}
 small.bloque{display:block;margin-top:3px;color:var(--muted);font-size:12px}
+.etq-vieja{display:inline-block;padding:0 7px;border-radius:999px;font-size:11px;font-weight:600;line-height:18px;background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;cursor:help}
+[data-tema="oscuro"] .etq-vieja{background:rgba(251,191,36,.14);color:#FCD34D;border-color:rgba(251,191,36,.45)}
+.etq-vieja-linea{max-width:260px;line-height:1.35}
 td small{color:var(--muted)}
 /* Etiquetas */
 .pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
