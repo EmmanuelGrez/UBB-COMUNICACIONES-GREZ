@@ -47,8 +47,11 @@ function accesoIniciarSesion(): void
     ini_set('session.gc_maxlifetime', (string) ACCESO_MAXIMO);
     // Carpeta propia: así otra aplicación con un límite menor no borra las sesiones del panel.
     $dir = sys_get_temp_dir() . '/ubb-sesiones';
-    if (is_dir($dir) || @mkdir($dir, 0700, true)) {
+    // Solo se usa si el servidor web puede escribir ahí (si la creó root, se usa la carpeta normal de PHP).
+    if ((is_dir($dir) || @mkdir($dir, 0700, true)) && is_writable($dir)) {
         session_save_path($dir);
+    } elseif (is_dir($dir)) {
+        error_log('UBB panel: no se puede escribir en ' . $dir . '; se usa la carpeta de sesiones normal');
     }
     session_name('ubb_panel');
     session_start();
