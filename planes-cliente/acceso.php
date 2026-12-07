@@ -43,6 +43,13 @@ function accesoIniciarSesion(): void
     }
     $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['SERVER_PORT'] ?? '') === '443');
     session_set_cookie_params(['lifetime' => 0, 'path' => '/', 'secure' => $https, 'httponly' => true, 'samesite' => 'Lax']);
+    // PHP borra por defecto las sesiones con 24 min sin uso; se iguala al máximo del panel (12 h).
+    ini_set('session.gc_maxlifetime', (string) ACCESO_MAXIMO);
+    // Carpeta propia: así otra aplicación con un límite menor no borra las sesiones del panel.
+    $dir = sys_get_temp_dir() . '/ubb-sesiones';
+    if (is_dir($dir) || @mkdir($dir, 0700, true)) {
+        session_save_path($dir);
+    }
     session_name('ubb_panel');
     session_start();
 }
@@ -118,7 +125,7 @@ function accesoExigir(): void
         if ($bloqueado) {
             $error = 'Demasiados intentos. Espera ' . (int) ceil(($intentos['hasta'] - $ahora) / 60) . ' min y vuelve a intentarlo.';
         } elseif (!hash_equals((string) ($_SESSION['acceso_token'] ?? ''), (string) ($_POST['acceso_token'] ?? ''))) {
-            $error = 'La página estuvo abierta mucho tiempo. Vuelve a escribir tus datos.';
+            $error = 'Tu sesión anterior venció. Escribe tu contraseña otra vez y entra.';
         } else {
             $u = strtolower(trim((string) $_POST['acceso_usuario']));
             $usuarios = accesoUsuarios();
