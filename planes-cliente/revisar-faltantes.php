@@ -96,7 +96,7 @@ foreach ($jam->query("SELECT a.id_servicio, e.uisp_nombre, e.mac FROM asignacion
                       WHERE a.fecha_retiro IS NULL") as $a) {
     $sid = (int) $a['id_servicio'];
     $n = trim((string) $a['uisp_nombre']);
-    if (!preg_match('/^(UBB|UAC)[-_]/i', $n)) continue;          // antenas no
+    if (!preg_match('/^(MCS[-_])?(UBB|UAC)[-_]/i', $n)) continue;          // antenas no
     $nombres[$sid][$n] = true;
     if (strlen($hex($a['mac'])) === 12) $macs[$sid][$hex($a['mac'])] = true;
 }
