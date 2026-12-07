@@ -179,6 +179,7 @@ $colasFijasPp = 0;
 $colasPp = [];
 $colasOkPp = false;
 $pdoPp = null;
+$grupoRadiusPp = [];
 
 $csrfPp = $_SESSION['csrf_radius_pppoe'] ?? '';
 if (!is_string($csrfPp) || $csrfPp === '') {
@@ -277,12 +278,21 @@ try {
     foreach ($pdoPp->query("SELECT username FROM radcheck WHERE attribute = 'Cleartext-Password'")->fetchAll(PDO::FETCH_COLUMN) as $u) {
         $enRadiusPp[strtolower((string) $u)] = true;
     }
+    foreach ($pdoPp->query("SELECT username, value FROM radreply WHERE attribute = 'Mikrotik-Group'")->fetchAll(PDO::FETCH_KEY_PAIR) as $u => $g) {
+        $grupoRadiusPp[strtolower((string) $u)] = (string) $g;
+    }
 } catch (Throwable $e) {
     error_log('UBB RADIUS PPPoE: sin base radius: ' . $e->getMessage());
 }
 
 foreach ($clientesPp as &$c) {
     $c['radius'] = isset($enRadiusPp[strtolower($c['usuario'])]);
+    // Migrado: su velocidad real es la de RADIUS, no la de su cuenta vieja (desactivada) del router.
+    $g = $grupoRadiusPp[strtolower($c['usuario'])] ?? '';
+    if ($c['radius'] && $c['desactivado'] && $g !== '') {
+        $c['perfil'] = $g;
+        $c['plan'] = ppPlan($g);
+    }
 }
 unset($c);
 
