@@ -570,8 +570,8 @@ function obtenerAsignacionesModems(PDO $pdoJamileth): array
  */
 function etiquetaTablaVieja(): string
 {
-    return '<small class="bloque etq-vieja-linea"><span class="etq-vieja" title="Este cliente y servicio salen de la tabla vieja de la plataforma (integracion_winbox), '
-        . 'porque el módem no tiene asignación en el inventario. Puede estar desactualizado: pide que se asigne el módem al servicio correcto.">De la tabla vieja</span> '
+    return '<small class="bloque etq-vieja-linea"><span class="etq-vieja" title="Este cliente y servicio salen de un registro viejo de la plataforma (integracion_winbox), '
+        . 'porque el módem no tiene asignación en el inventario. Puede estar desactualizado: pide que se asigne el módem al servicio correcto.">Registro viejo</span> '
         . 'Sin asignación en el inventario; puede estar desactualizado.</small>';
 }
 
