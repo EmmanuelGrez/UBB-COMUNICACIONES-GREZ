@@ -38,7 +38,7 @@ try {
     $asig = $jam->query(str_replace(['LEFT JOIN articulos_inventario ar ON ar.id_articulo = e.id_articulo', ', ar.nombre articulo'], ['', ', NULL articulo'], $sqlAsig))->fetchAll();
 }
 /* Módem = artículo con "dem" o nombre UBB-/UAC_. Las antenas (LBE, LiteBeam…) no van en RADIUS y no cuentan como segundo equipo. */
-$esModem = fn (array $a) => stripos((string) $a['articulo'], 'dem') !== false || preg_match('/^(UBB|UAC)[-_]/i', (string) $a['nombre']);
+$esModem = fn (array $a) => stripos((string) $a['articulo'], 'dem') !== false || preg_match('/^(MCS[-_])?(UBB|UAC)[-_]/i', (string) $a['nombre']);
 $servicios = [];
 foreach ($jam->query("SELECT id_servicio, estado, tecnologia, uisp_service_id FROM servicios") as $s) {
     $servicios[(int) $s['id_servicio']] = $s;

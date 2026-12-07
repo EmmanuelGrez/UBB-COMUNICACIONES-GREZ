@@ -493,7 +493,7 @@ if (array_filter($avisos, fn ($a) => in_array($a['tipo'] ?? '', ['EQUIPO_ASIGNAD
                 $listoAv[(int) ($a['id'] ?? 0)] = avYaEnRadius($radiusAv, $d['nombre'], $d['mac']);
                 // Equipo sin nombre de módem UBB (ej. ONT de fibra) en un servicio que YA tiene su módem en RADIUS:
                 // es un equipo extra, no necesita cuenta. (El ingeniero confirmó: con el módem es suficiente.)
-                if (empty($listoAv[(int) ($a['id'] ?? 0)]) && !preg_match('/^(UBB|UAC)[-_]/i', $d['nombre'])
+                if (empty($listoAv[(int) ($a['id'] ?? 0)]) && !preg_match('/^(MCS[-_])?(UBB|UAC)[-_]/i', $d['nombre'])
                     && $jamAv instanceof PDO && ($idS = avIdServicio($a)) > 0) {
                     try {
                         $modem = avEquipoPorAsignacion($jamAv, $radiusAv, $idS);
@@ -536,7 +536,7 @@ portalInicio('Avisos de equipos', 'Equipos que la plataforma asignó o retiró d
                 $tipo = (string) ($a['tipo'] ?? '');
                 $asignado = $tipo === 'EQUIPO_ASIGNADO' || $tipo === 'EQUIPO_CAMBIADO';   // cambiado = se asignó otro módem
                 // Antenas (LBE, LiteBeam…) y otros equipos que no son módem: no van en RADIUS.
-                $esAntena = $asignado && $eq['nombre'] !== '' && !preg_match('/^(UBB|UAC)[-_]/i', $eq['nombre']);
+                $esAntena = $asignado && $eq['nombre'] !== '' && !preg_match('/^(MCS[-_])?(UBB|UAC)[-_]/i', $eq['nombre']);
                 $rev = $revisionAv[(int) ($a['id'] ?? 0)] ?? null;
                 $bloqueado = $rev && $rev['ok'] && !$rev['aplicado'];
             ?>

@@ -51,7 +51,7 @@ $inv = [];          // por MAC hex
 $invNombre = [];    // por nombre en minúsculas
 foreach ($jam->query("SELECT id_equipo, TRIM(COALESCE(uisp_nombre,'')) nombre, mac FROM equipos") as $e) {
     $h = $hex($e['mac']);
-    if ($e['nombre'] === '' || !preg_match('/^(UBB|UAC)[-_]/i', $e['nombre'])) continue;   // solo módems
+    if ($e['nombre'] === '' || !preg_match('/^(MCS[-_])?(UBB|UAC)[-_]/i', $e['nombre'])) continue;   // solo módems
     $e['servicios'] = $servDe[(int) $e['id_equipo']] ?? [];
     if (strlen($h) === 12) $inv[$h] = $e;
     $invNombre[strtolower($e['nombre'])] = $e;
