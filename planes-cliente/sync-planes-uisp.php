@@ -141,8 +141,8 @@ try {
                               FROM asignaciones_equipo a JOIN equipos e ON e.id_equipo = a.id_equipo
                               JOIN servicios s ON s.id_servicio = a.id_servicio
                               WHERE a.fecha_retiro IS NULL AND s.uisp_service_id IS NOT NULL") as $f) {
-            if ($f['nombre'] !== '') $porNombre[$f['nombre']][(int) $f['sid']] = true;
-            if ($f['mac'] !== '') $porMac[$f['mac']][(int) $f['sid']] = true;
+            if ((string) $f['nombre'] !== '') $porNombre[(string) $f['nombre']][(int) $f['sid']] = true;
+            if ((string) $f['mac'] !== '') $porMac[(string) $f['mac']][(int) $f['sid']] = true;
         }
     }
     $viejoNombre = [];
