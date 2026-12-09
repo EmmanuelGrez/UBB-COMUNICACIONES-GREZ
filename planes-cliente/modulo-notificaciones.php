@@ -1,7 +1,7 @@
 <?php
 /*
  * NOTIFICACIONES EN VIVO  (?modulo=notificaciones&bit=<último id visto>)  -> JSON
- * Lo consulta cada 30 s el aviso flotante de la esquina inferior derecha (portalNotificacionesJs).
+ * Lo consulta cada 30 s el aviso flotante de la esquina superior derecha (portalNotificacionesJs).
  * Devuelve:
  *   - avisos de equipos sin revisar de la plataforma (asignado / retirado),
  *   - suspensiones y reactivaciones de la bitácora con id mayor a "bit".
