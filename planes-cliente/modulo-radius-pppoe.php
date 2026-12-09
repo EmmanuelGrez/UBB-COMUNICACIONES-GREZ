@@ -703,7 +703,7 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
     $altaModeloPp = in_array((string) ($_GET['alta_modelo'] ?? ''), PP_MODELOS, true) ? (string) $_GET['alta_modelo'] : '';
     $altaModemPp = preg_match('/^[A-Za-z0-9_:.-]{3,40}$/', (string) ($_GET['alta_modem'] ?? '')) ? (string) $_GET['alta_modem'] : '';
     ?>
-    <details class="caja plegable" id="pp-alta" <?= ($flashPpError !== '' || $soloRadiusPp !== [] || $altaMacPp !== '' || $altaModemPp !== '') ? 'open' : '' ?>>
+    <details class="caja plegable" id="pp-alta" <?= ($flashPpError !== '' || $altaMacPp !== '' || $altaModemPp !== '') ? 'open' : '' ?>>
         <summary>Dar de alta una cuenta PPPoE nueva en RADIUS</summary>
         <?php if (!$routerOkPp): ?>
             <div class="aviso">Sin conexión con el router: no se puede dar de alta ahora.</div>
@@ -772,7 +772,8 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
         ], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script>
         <?php endif; ?>
         <?php if ($soloRadiusPp !== []): ?>
-            <h3 style="margin:18px 0 8px;font-size:15px">Cuentas dadas de alta solo en RADIUS (<?= count($soloRadiusPp) ?>)</h3>
+            <details class="plegable" style="margin-top:18px">
+            <summary>Cuentas dadas de alta solo en RADIUS (<?= count($soloRadiusPp) ?>)</summary>
             <div class="tabla"><table>
                 <thead><tr><th>IP fija</th><th>Usuario</th><th>Perfil</th></tr></thead>
                 <tbody>
@@ -782,6 +783,7 @@ portalInicio('Clientes PPPoE en RADIUS', 'Usuarios PPPoE de MKR-FSL02 (' . PP_RO
                 <?php endforeach; ?>
                 </tbody>
             </table></div>
+            </details>
         <?php endif; ?>
     </details>
 
