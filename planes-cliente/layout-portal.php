@@ -472,7 +472,7 @@ function portalNotificaciones(): void
     ?>
 <div class="notifs" id="notifs" aria-live="polite" aria-label="Notificaciones"></div>
 <style>
-.notifs{position:fixed;right:18px;top:18px;z-index:1000;display:flex;flex-direction:column-reverse;gap:10px;width:min(360px,calc(100vw - 36px));pointer-events:none}
+.notifs{position:fixed;right:18px;top:18px;z-index:1000;display:flex;flex-direction:column;gap:10px;width:min(360px,calc(100vw - 36px));pointer-events:none}
 .notif{pointer-events:auto;display:grid;grid-template-columns:42px 1fr auto;gap:12px;align-items:start;padding:13px 14px;border-radius:16px;
   background:rgba(255,255,255,.96);box-shadow:0 10px 30px rgba(40,25,70,.18),0 1px 3px rgba(40,25,70,.10);border:1px solid #ece7f5;
   text-decoration:none;color:#2f2440;font-family:inherit;transform:translateY(-12px);opacity:0;transition:transform .25s ease,opacity .25s ease}
@@ -514,8 +514,8 @@ function portalNotificaciones(): void
         var col = document.createElement('span'); col.style.display = 'grid'; col.style.justifyItems = 'end'; col.style.gap = '6px';
         col.appendChild(h); col.appendChild(x);
         a.appendChild(i); a.appendChild(c); a.appendChild(col);
-        caja.appendChild(a);
-        while (caja.children.length > 4) caja.removeChild(caja.firstChild);
+        caja.insertBefore(a, caja.firstChild);   // el más nuevo arriba
+        while (caja.children.length > 4) caja.removeChild(caja.lastChild);
         requestAnimationFrame(function () { a.classList.add('ver'); });
         var tiempo = setTimeout(function () { quitar(a); }, 9000);
         a.addEventListener('mouseenter', function () { clearTimeout(tiempo); });

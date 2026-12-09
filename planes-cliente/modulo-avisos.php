@@ -435,6 +435,9 @@ unset($_SESSION['flash_avisos']);
 
 $respAv = avApi('GET', '/notificaciones.php');
 $avisos = $respAv['ok'] ? (array) ($respAv['datos']['avisos'] ?? []) : [];
+// Los más recientes primero (por fecha; si empatan, por id).
+usort($avisos, fn ($x, $y) => [strtotime((string) ($y['fecha_creacion'] ?? '')) ?: 0, (int) ($y['id'] ?? 0)]
+    <=> [strtotime((string) ($x['fecha_creacion'] ?? '')) ?: 0, (int) ($x['id'] ?? 0)]);
 $revisionAv = [];
 if (array_filter($avisos, fn ($a) => ($a['tipo'] ?? '') === AV_TIPO_CAMBIO)) {
     [$jamAv, $radiusAv] = avConexiones($dbConfig);
